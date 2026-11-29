@@ -33,38 +33,60 @@ st.info(
     "Please compare each value with the original document."
 )
 
+def load_fact_ledger() -> None:
+    """Load confirmed documents and keep the result visible after reruns."""
+    try:
+        response = requests.get(LEDGER_URL, timeout=15)
+        response.raise_for_status()
+        payload = response.json()
+        documents = payload.get("documents", []) if isinstance(payload, dict) else []
+        st.session_state["ledger_documents"] = documents
+        st.session_state["show_ledger"] = True
+        st.session_state.pop("ledger_error", None)
+    except (requests.RequestException, ValueError, TypeError) as exc:
+        st.session_state["ledger_error"] = str(exc)
+        st.session_state["show_ledger"] = False
+
+
 with st.sidebar:
     st.subheader("Backend connection")
     st.write(API_BASE_URL)
     st.caption("Start FastAPI in a separate terminal before using this page.")
 
-    if st.button("View confirmed Fact Ledger", use_container_width=True):
-        try:
-            response = requests.get(LEDGER_URL, timeout=15)
-            response.raise_for_status()
-            st.session_state["ledger_documents"] = response.json().get("documents", [])
-            st.session_state["show_ledger"] = True
-        except requests.RequestException as exc:
-            st.error(f"Could not load the Fact Ledger: {exc}")
+    st.button(
+        "View confirmed Fact Ledger",
+        use_container_width=True,
+        on_click=load_fact_ledger,
+    )
 
     if st.button("Hide Fact Ledger", use_container_width=True):
         st.session_state["show_ledger"] = False
 
+if st.session_state.get("ledger_error"):
+    st.error(f"Could not load the Fact Ledger: {st.session_state['ledger_error']}")
+
 if st.session_state.get("show_ledger"):
-    st.subheader("Previously confirmed documents")
     documents = st.session_state.get("ledger_documents", [])
+    st.divider()
+    st.subheader("Previously confirmed documents")
+    st.success(f"Fact Ledger loaded: {len(documents)} confirmed document(s).")
     if not documents:
-        st.write("No documents have been confirmed yet.")
+        st.info("No documents have been confirmed yet.")
     else:
         for document in documents:
-            with st.expander(
-                f"{document['filename']} · {document['confirmed_at'][:10]}"
-            ):
-                st.dataframe(
-                    pd.DataFrame(document.get("facts", [])),
-                    use_container_width=True,
-                    hide_index=True,
-                )
+            filename = document.get("filename", "Untitled document")
+            confirmed_at = document.get("confirmed_at", "")
+            date_label = confirmed_at[:10] if confirmed_at else "Date unavailable"
+            with st.expander(f"{filename} · {date_label}", expanded=True):
+                facts = document.get("facts", [])
+                if facts:
+                    st.dataframe(
+                        pd.DataFrame(facts),
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+                else:
+                    st.info("This confirmed document has no saved fact rows.")
 
 st.subheader("1. Upload a document")
 uploaded_file = st.file_uploader(
