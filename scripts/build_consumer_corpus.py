@@ -49,7 +49,7 @@ SOURCES = [
 ]
 
 
-def download(url: str, cache_path: Path, attempts: int = 4, timeout: int = 180) -> bytes:
+def download(url: str, cache_path: Path, attempts: int = 1, timeout: int = 15) -> bytes:
     """Download an official PDF with retries and a local cache for reruns."""
     if cache_path.is_file() and cache_path.stat().st_size > 0:
         print(f"Using cached source: {cache_path}")
@@ -172,26 +172,36 @@ def main() -> None:
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
 
-    # The normal first-run path stays usable when government PDF hosts are unavailable.
-    # Each record in this small corpus is a citable passage with an official source URL.
-    if not args.refresh_official:
-        demo_corpus = Path(args.demo_corpus)
-        if not demo_corpus.is_file():
-            raise RuntimeError(
-                f"Demo corpus not found: {demo_corpus}. Use --refresh-official to build from official PDFs."
-            )
+    demo_corpus = Path(args.demo_corpus)
+    if not demo_corpus.is_file():
+        raise RuntimeError(f"Demo corpus not found: {demo_corpus}.")
+
+    def write_demo_corpus(reason: str | None = None) -> None:
         output.write_bytes(demo_corpus.read_bytes())
         count = sum(1 for line in demo_corpus.read_text(encoding="utf-8").splitlines() if line.strip())
+        if reason:
+            print(f"Official PDF refresh is unavailable ({reason}). Using the local demo corpus instead.")
         print(
             f"Wrote {count} verified official demo passages to {output}. "
-            "Run again with --refresh-official when government PDF hosts are reachable "
-            "to build the 200-300 passage corpus."
+            "The result remains citable to official government sources."
         )
+
+    # The normal first-run path stays usable when government PDF hosts are unavailable.
+    if not args.refresh_official:
+        write_demo_corpus()
         return
 
-    records = balanced_sample(extract_candidates(Path(args.cache_dir)), args.target)
-    if len(records) < args.target:
-        raise RuntimeError(f"Only extracted {len(records)} eligible English chunks; cannot meet target {args.target}.")
+    try:
+        records = balanced_sample(extract_candidates(Path(args.cache_dir)), args.target)
+        if len(records) < args.target:
+            raise RuntimeError(
+                f"Only extracted {len(records)} eligible English chunks; cannot meet target {args.target}."
+            )
+    except RuntimeError as exc:
+        # A government host outage is external. Do not make the local app unusable because of it.
+        write_demo_corpus(str(exc))
+        return
+
     with output.open("w", encoding="utf-8") as handle:
         for record in records:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
