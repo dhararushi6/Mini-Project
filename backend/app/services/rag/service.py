@@ -24,8 +24,8 @@ class LegalRAGService:
         language: str = "en",
         confirmed_facts: list[str] | None = None,
     ) -> RAGAnswer:
-        if language not in {"en", "kn"}:
-            raise ValueError("language must be 'en' (English) or 'kn' (Kannada)")
+        if language not in {"en", "kn", "hi"}:
+            raise ValueError("language must be 'en' (English), 'kn' (Kannada), or 'hi' (Hindi)")
         if not question.strip():
             raise ValueError("question must not be empty")
 
