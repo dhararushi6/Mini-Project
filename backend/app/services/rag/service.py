@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable
 
 from .models import Citation, RAGAnswer
 from .prompting import SAFETY_NOTICE, build_answer_prompt
 from .retriever import CitationAwareRetriever
+
+logger = logging.getLogger(__name__)
 
 
 class LegalRAGService:
@@ -42,7 +45,8 @@ class LegalRAGService:
             answer = self.generate(
                 build_answer_prompt(question, passages, language, confirmed_facts)
             ).strip()
-        except Exception:
+        except Exception as exc:
+            logger.warning("Groq answer generation failed: %s", exc)
             return self._abstain(
                 language,
                 "Relevant official passages were found, but the answer service is unavailable. "
