@@ -55,6 +55,7 @@ def _groq_generate(prompt: str) -> str:
         headers={
             "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key}",
+            "User-Agent": "Regional-Legal-RAG/0.3",
         },
         method="POST",
     )
