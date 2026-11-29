@@ -6,9 +6,11 @@ import argparse
 import hashlib
 import json
 import re
+import time
 from collections import defaultdict
 from io import BytesIO
 from pathlib import Path
+from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 from pypdf import PdfReader
@@ -47,10 +49,36 @@ SOURCES = [
 ]
 
 
-def download(url: str) -> bytes:
+def download(url: str, cache_path: Path, attempts: int = 4, timeout: int = 180) -> bytes:
+    """Download an official PDF with retries and a local cache for reruns."""
+    if cache_path.is_file() and cache_path.stat().st_size > 0:
+        print(f"Using cached source: {cache_path}")
+        return cache_path.read_bytes()
+
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
     request = Request(url, headers={"User-Agent": "RegionalLegalRAG/0.1 educational project"})
-    with urlopen(request, timeout=60) as response:
-        return response.read()
+    for attempt in range(1, attempts + 1):
+        try:
+            with urlopen(request, timeout=timeout) as response:
+                payload = response.read()
+            if not payload:
+                raise OSError("The source returned an empty response.")
+            temporary_path = cache_path.with_suffix(cache_path.suffix + ".part")
+            temporary_path.write_bytes(payload)
+            temporary_path.replace(cache_path)
+            return payload
+        except (URLError, TimeoutError, OSError) as exc:
+            if attempt == attempts:
+                raise RuntimeError(
+                    f"Could not download {url} after {attempts} attempts: {exc}"
+                ) from exc
+            delay = min(5 * (2 ** (attempt - 1)), 30)
+            print(
+                f"Download attempt {attempt}/{attempts} failed for {url}: {exc}. "
+                f"Retrying in {delay}s..."
+            )
+            time.sleep(delay)
+    raise RuntimeError(f"Could not download {url}.")
 
 
 def normalise(text: str) -> str:
@@ -88,10 +116,10 @@ def make_chunks(page_text: str, size: int = 800, overlap: int = 120) -> list[str
     return chunks
 
 
-def extract_candidates() -> list[dict]:
+def extract_candidates(cache_dir: Path = Path("data/raw")) -> list[dict]:
     candidates: list[dict] = []
     for source in SOURCES:
-        payload = download(source["url"])
+        payload = download(source["url"], cache_dir / f"{source['id']}.pdf")
         source_hash = hashlib.sha256(payload).hexdigest()
         reader = PdfReader(BytesIO(payload))
         for page_number, page in enumerate(reader.pages, start=1):
@@ -129,8 +157,9 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", default="data/processed/karnataka_consumer_official_corpus.jsonl")
     parser.add_argument("--target", type=int, default=250, choices=range(200, 301))
+    parser.add_argument("--cache-dir", default="data/raw")
     args = parser.parse_args()
-    records = balanced_sample(extract_candidates(), args.target)
+    records = balanced_sample(extract_candidates(Path(args.cache_dir)), args.target)
     if len(records) < args.target:
         raise RuntimeError(f"Only extracted {len(records)} eligible English chunks; cannot meet target {args.target}.")
     output = Path(args.output)
@@ -143,4 +172,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
