@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 from .models import Citation, RAGAnswer
@@ -8,32 +9,86 @@ from .retriever import CitationAwareRetriever
 
 
 class LegalRAGService:
-    """Orchestrates cited retrieval and safe answer creation.
-
-    The LLM callback is injected by the backend owner so this module remains
-    testable and does not depend on one model provider.
-    """
+    """Retrieves official passages first, then returns citation-checked output."""
 
     def __init__(self, retriever: CitationAwareRetriever, generate: Callable[[str], str]) -> None:
         self.retriever = retriever
         self.generate = generate
 
-    def answer(self, question: str, *, state: str | None, domain: str | None, language: str = "en") -> RAGAnswer:
-        passages = self.retriever.search(question, state=state, domain=domain)
-        citations = [Citation(label=passage.citation_label, url=passage.source_url, chunk_id=passage.chunk_id) for passage in passages]
+    def answer(
+        self,
+        question: str,
+        *,
+        state: str | None,
+        domain: str | None,
+        language: str = "en",
+        confirmed_facts: list[str] | None = None,
+    ) -> RAGAnswer:
+        if language not in {"en", "kn"}:
+            raise ValueError("language must be 'en' (English) or 'kn' (Kannada)")
+        if not question.strip():
+            raise ValueError("question must not be empty")
+
+        passages = self.retriever.search(question, state=state, domain=domain, limit=5)
         if not passages:
-            return RAGAnswer(
-                answer="I could not find enough verified official material for this question. Please choose a state and domain, or provide more details.",
-                language=language,
-                citations=[],
-                sufficient_evidence=False,
-                safety_notice=SAFETY_NOTICE,
+            return self._abstain(
+                language,
+                "I could not find a relevant verified official passage. Please add the state, "
+                "legal domain, or more details, or consult an official source.",
+                ["A relevant official source passage for this question"],
             )
-        prompt = build_answer_prompt(question, passages, language)
+
+        try:
+            answer = self.generate(
+                build_answer_prompt(question, passages, language, confirmed_facts)
+            ).strip()
+        except Exception:
+            return self._abstain(
+                language,
+                "Relevant official passages were found, but the answer service is unavailable. "
+                "Please try again later and review the sources below.",
+                ["A working language-model service"],
+                passages,
+            )
+
+        valid_markers = {f"[Source {index}]" for index in range(1, len(passages) + 1)}
+        used_markers = set(re.findall(r"\[Source\s+\d+\]", answer))
+        if not answer or not used_markers or not used_markers.issubset(valid_markers):
+            return self._abstain(
+                language,
+                "I found relevant official passages, but could not produce an answer with "
+                "verifiable citations. Please review the cited sources below.",
+                ["An answer that cites the retrieved passages correctly"],
+                passages,
+            )
+
         return RAGAnswer(
-            answer=self.generate(prompt),
+            answer=answer,
             language=language,
-            citations=citations,
+            citations=[
+                Citation(label=item.citation_label, url=item.source_url, chunk_id=item.chunk_id)
+                for item in passages
+            ],
             sufficient_evidence=True,
             safety_notice=SAFETY_NOTICE,
+        )
+
+    @staticmethod
+    def _abstain(language: str, message: str, missing: list[str], passages=None) -> RAGAnswer:
+        citations = [
+            Citation(label=item.citation_label, url=item.source_url, chunk_id=item.chunk_id)
+            for item in (passages or [])
+        ]
+        if language == "kn":
+            message = (
+                "ಈ ಪ್ರಶ್ನೆಗೆ ಉತ್ತರಿಸಲು ಸಾಕಷ್ಟು ಪರಿಶೀಲಿತ ಅಧಿಕೃತ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ. "
+                "ದಯವಿಟ್ಟು ರಾಜ್ಯ, ಕಾನೂನು ಕ್ಷೇತ್ರ ಅಥವಾ ಹೆಚ್ಚಿನ ವಿವರಗಳನ್ನು ನೀಡಿ; ಊಹಿಸಿ ಉತ್ತರಿಸುವುದಿಲ್ಲ."
+            )
+        return RAGAnswer(
+            answer=message,
+            language=language,
+            citations=citations,
+            sufficient_evidence=False,
+            safety_notice=SAFETY_NOTICE,
+            missing_information=missing,
         )

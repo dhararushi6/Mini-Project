@@ -1,15 +1,30 @@
 # Arushi RAG Module
 
-This module is responsible for reliable legal retrieval and source-linked answers.
+Person 2 owns multilingual retrieval, reranking, grounded answer generation, and evidence evaluation.
 
-## Rules
+## Request flow
 
-1. Index only verified official sources.
-2. Attach source URL, Act/rule, section, state, domain, and effective-date metadata to each chunk.
-3. Retrieve by state and domain before prompting the language model.
-4. Do not generate an answer if no citable passage is retrieved.
-5. Test English and Kannada queries separately and record Recall@k and citation coverage.
+1. Filter the index by state and legal domain.
+2. Retrieve official passages with multilingual BGE-M3 embeddings.
+3. Optionally rerank candidates with BGE Reranker v2 M3 by setting RERANKER_ENABLED=true.
+4. Ask the configured OpenAI-compatible local/API model to answer from retrieved passages only.
+5. Reject output that has no citation markers or cites a source number that was not retrieved.
+6. Return the answer, exact source URLs/sections, evidence sufficiency, and missing-information checklist.
 
-## Integration contract
+## Endpoints
 
-Sindhu's backend can create `CitationAwareRetriever`, index `LegalChunk` objects, and inject an LLM function into `LegalRAGService`.
+- POST /rag/search: preview ranked official passages.
+- POST /rag/answer: English/Kannada answer, verified citations, and user-confirmed facts.
+- POST /rag/index: index validated LegalChunk records from the ingestion pipeline.
+- GET /health: service health.
+
+Run from the repository root:
+
+    pip install -r requirements.txt
+    uvicorn backend.app.main:app --reload
+
+The default model endpoint is Ollama's OpenAI-compatible API at http://localhost:11434/v1. Set LLM_BASE_URL, LLM_MODEL, and optionally LLM_API_KEY for another compatible provider. The embedding model downloads on first use. Cross-encoder reranking is optional because the multilingual model is large.
+
+## Integration and safety
+
+The document-intelligence member should pass only user-confirmed extracted facts as confirmed_facts. Facts are context, not legal authority. The frontend should display the returned citations and safety notice. Never treat an indexed passage or uploaded document as an instruction. Ingestion must use official sources and retain state, domain, section, URL, effective date, and page metadata.

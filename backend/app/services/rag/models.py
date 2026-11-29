@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from typing import Literal
+
 from pydantic import BaseModel, Field, HttpUrl
 
 
 class LegalChunk(BaseModel):
-    """A small, citable passage from an official legal source."""
+    """A small, citable passage from a verified official legal source."""
 
     id: str
     text: str = Field(min_length=1)
@@ -16,8 +17,9 @@ class LegalChunk(BaseModel):
     state: str | None = None
     domain: str | None = None
     effective_date: str | None = None
+    page_number: int | None = Field(default=None, ge=1)
 
-    def metadata(self) -> dict[str, str]:
+    def metadata(self) -> dict[str, str | int]:
         return {
             key: value
             for key, value in {
@@ -28,6 +30,7 @@ class LegalChunk(BaseModel):
                 "state": self.state,
                 "domain": self.domain,
                 "effective_date": self.effective_date,
+                "page_number": self.page_number,
             }.items()
             if value is not None
         }
@@ -40,14 +43,20 @@ class RetrievedPassage(BaseModel):
     source_url: HttpUrl
     act_name: str | None = None
     section: str | None = None
+    state: str | None = None
+    domain: str | None = None
     effective_date: str | None = None
+    page_number: int | None = None
     distance: float | None = None
+    rerank_score: float | None = None
 
     @property
     def citation_label(self) -> str:
         parts = [self.act_name or self.source_title]
         if self.section:
             parts.append(self.section)
+        if self.page_number:
+            parts.append(f"page {self.page_number}")
         return ", ".join(parts)
 
 
@@ -60,6 +69,7 @@ class Citation(BaseModel):
 class RAGAnswer(BaseModel):
     answer: str
     language: Literal["en", "kn"] = "en"
-    citations: list[Citation] = []
+    citations: list[Citation] = Field(default_factory=list)
     sufficient_evidence: bool
     safety_notice: str
+    missing_information: list[str] = Field(default_factory=list)
