@@ -232,16 +232,16 @@ def extract_facts(text: str, pages: list[dict[str, Any]]) -> list[dict[str, Any]
     currency_amount = r"(?:₹|INR\s?|Rs\.?\s?)?\s*([\d,]+(?:\.\d{1,2})?)"
     labelled_amounts: dict[str, str] = {}
 
-    for line in text.splitlines():
-        for field, label_pattern in amount_labels.items():
-            match = re.search(
-                rf"\b(?:{label_pattern})\b\s*[:=\-]?\s*{currency_amount}",
-                line,
-                flags=re.IGNORECASE,
-            )
-            if match:
-                labelled_amounts[field] = match.group(1)
-                break
+    # Search the full text so labels and their values may appear on adjacent
+    # lines, as commonly happens in text extracted from PDF receipts.
+    for field, label_pattern in amount_labels.items():
+        match = re.search(
+            rf"\b(?:{label_pattern})\b\s*[:=\-]?\s*{currency_amount}",
+            text,
+            flags=re.IGNORECASE,
+        )
+        if match:
+            labelled_amounts[field] = match.group(1)
 
     all_amounts = re.findall(
         r"(?:₹|INR\s?|Rs\.?\s?)([\d,]+(?:\.\d{1,2})?)",
@@ -292,9 +292,13 @@ def extract_facts(text: str, pages: list[dict[str, Any]]) -> list[dict[str, Any]
             "field": field,
             "value": value,
             "source_page": (
-                _page_for_issue(value, pages)
-                if field == "Possible issue (keyword-based)"
-                else _page_for_value(value, pages)
+                pages[0]["page_number"]
+                if field == "Document type" and pages
+                else (
+                    _page_for_issue(value, pages)
+                    if field == "Possible issue (keyword-based)"
+                    else _page_for_value(value, pages)
+                )
             ),
         }
         for field, value in facts
