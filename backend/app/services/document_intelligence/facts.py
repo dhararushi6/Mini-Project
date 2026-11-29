@@ -86,15 +86,71 @@ def _find_business_in_header(text: str) -> str:
 
 
 def _page_for_value(value: str, pages: list[dict[str, Any]]) -> int | None:
-    """Find the page containing a value so the user can check its source."""
+    """Return a source page when all parts of a fact point to the same page.
+
+    Combined values can contain several dates or amounts. A single page number
+    is only returned when every part is found on that same page; otherwise the
+    source remains unknown rather than pointing to a misleading page.
+    """
     if not value:
         return None
 
+    # Prefer an exact match for ordinary single-value facts.
     for page in pages:
         if value.casefold() in page.get("text", "").casefold():
             return page["page_number"]
 
-    return None
+    # Aggregated values are separated with commas or semicolons by extract_facts.
+    parts = [part.strip() for part in re.split(r"[,;]", value) if part.strip()]
+    if len(parts) <= 1:
+        return None
+
+    matching_pages: set[int] = set()
+    for part in parts:
+        found = next(
+            (
+                page["page_number"]
+                for page in pages
+                if part.casefold() in page.get("text", "").casefold()
+            ),
+            None,
+        )
+        if found is None:
+            return None
+        matching_pages.add(found)
+
+    return next(iter(matching_pages)) if len(matching_pages) == 1 else None
+
+
+def _page_for_issue(value: str, pages: list[dict[str, Any]]) -> int | None:
+    """Find the page containing the keyword that triggered a possible issue."""
+    issue_terms = {
+        "Non-delivery": ("not delivered", "non delivery", "not received", "delivery pending"),
+        "Refund": ("refund", "money back", "amount not returned"),
+        "Defective product": ("defective", "damaged", "not working", "faulty"),
+        "Service": ("service not provided", "deficiency in service", "poor service"),
+        "Rental / deposit": ("security deposit", "rental deposit", "landlord", "tenant"),
+    }
+    if not value:
+        return None
+
+    labels = [part.strip().replace("Possible issue: ", "") for part in value.split(";")]
+    matched_pages: set[int] = set()
+    for label in labels:
+        terms = issue_terms.get(label, ())
+        page_number = next(
+            (
+                page["page_number"]
+                for page in pages
+                if any(term in page.get("text", "").casefold() for term in terms)
+            ),
+            None,
+        )
+        if page_number is None:
+            return None
+        matched_pages.add(page_number)
+
+    return next(iter(matched_pages)) if len(matched_pages) == 1 else None
 
 
 def _document_type(text: str) -> str:
@@ -235,7 +291,11 @@ def extract_facts(text: str, pages: list[dict[str, Any]]) -> list[dict[str, Any]
         {
             "field": field,
             "value": value,
-            "source_page": _page_for_value(value, pages),
+            "source_page": (
+                _page_for_issue(value, pages)
+                if field == "Possible issue (keyword-based)"
+                else _page_for_value(value, pages)
+            ),
         }
         for field, value in facts
     ]
