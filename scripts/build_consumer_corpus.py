@@ -158,12 +158,40 @@ def main() -> None:
     parser.add_argument("--output", default="data/processed/karnataka_consumer_official_corpus.jsonl")
     parser.add_argument("--target", type=int, default=250, choices=range(200, 301))
     parser.add_argument("--cache-dir", default="data/raw")
+    parser.add_argument(
+        "--refresh-official",
+        action="store_true",
+        help="Download the full corpus from official government PDF sources.",
+    )
+    parser.add_argument(
+        "--demo-corpus",
+        default="data/seed/official_consumer_demo_corpus.jsonl",
+        help="Verified official-source corpus used when an online refresh is not requested.",
+    )
     args = parser.parse_args()
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    # The normal first-run path stays usable when government PDF hosts are unavailable.
+    # Each record in this small corpus is a citable passage with an official source URL.
+    if not args.refresh_official:
+        demo_corpus = Path(args.demo_corpus)
+        if not demo_corpus.is_file():
+            raise RuntimeError(
+                f"Demo corpus not found: {demo_corpus}. Use --refresh-official to build from official PDFs."
+            )
+        output.write_bytes(demo_corpus.read_bytes())
+        count = sum(1 for line in demo_corpus.read_text(encoding="utf-8").splitlines() if line.strip())
+        print(
+            f"Wrote {count} verified official demo passages to {output}. "
+            "Run again with --refresh-official when government PDF hosts are reachable "
+            "to build the 200-300 passage corpus."
+        )
+        return
+
     records = balanced_sample(extract_candidates(Path(args.cache_dir)), args.target)
     if len(records) < args.target:
         raise RuntimeError(f"Only extracted {len(records)} eligible English chunks; cannot meet target {args.target}.")
-    output = Path(args.output)
-    output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("w", encoding="utf-8") as handle:
         for record in records:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
