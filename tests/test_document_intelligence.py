@@ -71,6 +71,28 @@ class DocumentFactTests(unittest.TestCase):
         self.assertEqual(facts["Tax amount"]["value"], "0.00")
         self.assertEqual(facts["Total paid"]["value"], "20,000.00")
 
+
+    def test_extracts_amounts_when_values_are_on_the_next_line(self):
+        text = (
+            "SAMPLE RECEIPT\\nABC Electronics\\n"
+            "Wireless headphones\\n1\\nRs. 18,000.00\\nRs. 18,000.00\\n"
+            "Delivery charge\\n1\\nRs. 2,000.00\\nRs. 2,000.00\\n"
+            "Subtotal\\nRs. 20,000.00\\n"
+            "Tax\\nRs. 0.00\\n"
+            "Total paid\\nRs. 20,000.00\\n"
+            "The product was not delivered; refund requested.\\n"
+            "Date\\n15/11/2026"
+        )
+        facts = self.get_facts(text)
+
+        self.assertEqual(facts["Delivery charge"]["value"], "2,000.00")
+        self.assertEqual(facts["Subtotal"]["value"], "20,000.00")
+        self.assertEqual(facts["Tax amount"]["value"], "0.00")
+        self.assertEqual(facts["Total paid"]["value"], "20,000.00")
+        self.assertEqual(facts["Document type"]["source_page"], 1)
+        self.assertEqual(facts["Dates mentioned"]["source_page"], 1)
+        self.assertEqual(facts["Possible issue (keyword-based)"]["source_page"], 1)
+
     def test_amount_fields_remain_empty_when_no_amount_is_present(self):
         facts = self.get_facts("Receipt\\nCustomer: Ananya Rao")
         self.assertEqual(facts["Total paid"]["value"], "")
