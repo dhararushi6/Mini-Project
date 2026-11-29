@@ -62,8 +62,11 @@ def _groq_generate(prompt: str) -> str:
         with urlopen(request, timeout=90) as response:
             result = json.loads(response.read().decode("utf-8"))
         return result["choices"][0]["message"]["content"]
-    except (HTTPError, URLError, TimeoutError, KeyError, IndexError, json.JSONDecodeError) as exc:
-        raise RuntimeError("Groq could not generate an answer.") from exc
+    except HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")[:500]
+        raise RuntimeError(f"Groq HTTP {exc.code}: {body}") from exc
+    except (URLError, TimeoutError, KeyError, IndexError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Groq request failed: {exc}") from exc
 
 
 @lru_cache(maxsize=1)
