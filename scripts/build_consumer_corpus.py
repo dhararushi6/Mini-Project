@@ -19,7 +19,7 @@ SOURCES = [
     {
         "id": "consumer_protection_act_2019",
         "title": "Consumer Protection Act, 2019",
-        "url": "https://www.indiacode.nic.in/bitstream/123456789/12808/1/the_consumer_protection_act%2C_2019_no._35_of_2019_date_09.08.2019.pdf",
+        "url": "https://consumeraffairs.nic.in/sites/default/files/CP%20Act%202019.pdf",
         "act_name": "Consumer Protection Act, 2019",
     },
     {
