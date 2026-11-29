@@ -163,12 +163,45 @@ def extract_facts(text: str, pages: list[dict[str, Any]]) -> list[dict[str, Any]
         ),
     ]
 
-    amounts = re.findall(
+    # Keep amounts separate where the document gives them a clear label.
+    # This avoids treating every number on a receipt as the final amount paid.
+    amount_labels = {
+        "Item amount": r"(?:item\s+amount|product\s+amount|item\s+price|product\s+price)",
+        "Delivery charge": r"(?:delivery\s+charge|shipping\s+(?:charge|fee)|handling\s+charge)",
+        "Subtotal": r"sub\s*total|subtotal",
+        "Tax amount": r"(?:tax|gst|cgst|sgst|igst)\s*(?:amount)?",
+        "Discount": r"discount",
+        "Total paid": r"(?:grand\s+total|total\s+paid|amount\s+paid|final\s+amount|net\s+amount|total)",
+    }
+    currency_amount = r"(?:₹|INR\s?|Rs\.?\s?)?\s*([\d,]+(?:\.\d{1,2})?)"
+    labelled_amounts: dict[str, str] = {}
+
+    for line in text.splitlines():
+        for field, label_pattern in amount_labels.items():
+            match = re.search(
+                rf"\b(?:{label_pattern})\b\s*[:=\-]?\s*{currency_amount}",
+                line,
+                flags=re.IGNORECASE,
+            )
+            if match:
+                labelled_amounts[field] = match.group(1)
+                break
+
+    all_amounts = re.findall(
         r"(?:₹|INR\s?|Rs\.?\s?)([\d,]+(?:\.\d{1,2})?)",
         text,
         flags=re.IGNORECASE,
     )
-    facts.append(("Amount(s)", ", ".join(dict.fromkeys(amounts))))
+
+    for field in amount_labels:
+        facts.append((field, labelled_amounts.get(field, "")))
+
+    # Retain the original combined field for compatibility with existing screens.
+    # Prefer an explicitly labelled total/amount when one is available.
+    summary_amounts = list(dict.fromkeys(all_amounts))
+    if not summary_amounts:
+        summary_amounts = list(dict.fromkeys(labelled_amounts.values()))
+    facts.append(("Amount(s)", ", ".join(value for value in summary_amounts if value)))
 
     dates: list[str] = []
     for pattern in DATE_PATTERNS:

@@ -54,6 +54,28 @@ class DocumentFactTests(unittest.TestCase):
         self.assertEqual(facts["Seller / opposite party"]["value"], "")
         self.assertIsNone(facts["Seller / opposite party"]["source_page"])
 
+    def test_separates_item_delivery_subtotal_tax_and_total(self):
+        text = (
+            "Receipt\\nABC Electronics\\n"
+            "Item Amount: Rs. 18,000.00\\n"
+            "Delivery Charge: Rs. 2,000.00\\n"
+            "Subtotal: Rs. 20,000.00\\n"
+            "GST: Rs. 0.00\\n"
+            "Total Paid: Rs. 20,000.00"
+        )
+        facts = self.get_facts(text)
+
+        self.assertEqual(facts["Item amount"]["value"], "18,000.00")
+        self.assertEqual(facts["Delivery charge"]["value"], "2,000.00")
+        self.assertEqual(facts["Subtotal"]["value"], "20,000.00")
+        self.assertEqual(facts["Tax amount"]["value"], "0.00")
+        self.assertEqual(facts["Total paid"]["value"], "20,000.00")
+
+    def test_amount_fields_remain_empty_when_no_amount_is_present(self):
+        facts = self.get_facts("Receipt\\nCustomer: Ananya Rao")
+        self.assertEqual(facts["Total paid"]["value"], "")
+        self.assertEqual(facts["Amount(s)"]["value"], "")
+
     def test_page_number_is_returned_for_a_found_customer(self):
         text = "Customer: Ananya Rao"
         facts = self.get_facts(text)
