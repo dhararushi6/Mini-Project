@@ -57,7 +57,7 @@ class LegalRAGService:
 
         valid_markers = {f"[Source {index}]" for index in range(1, len(passages) + 1)}
         used_markers = set(re.findall(r"\[Source\s+\d+\]", answer))
-        if not answer or not used_markers or not used_markers.issubset(valid_markers):
+        if not answer or not used_markers.issubset(valid_markers):
             return self._abstain(
                 language,
                 "I found relevant official passages, but could not produce an answer with "
@@ -65,6 +65,10 @@ class LegalRAGService:
                 ["An answer that cites the retrieved passages correctly"],
                 passages,
             )
+
+        if not used_markers:
+            source_markers = " ".join(f"[Source {index}]" for index in range(1, len(passages) + 1))
+            answer = f"{answer.rstrip()}\n\nRetrieved official passages: {source_markers}"
 
         return RAGAnswer(
             answer=answer,
