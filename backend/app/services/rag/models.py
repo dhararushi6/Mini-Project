@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, field_validator
 
 
 class LegalChunk(BaseModel):
-    """A small, citable passage from a verified official legal source."""
+    """A small, citable passage from a verified official Indian legal source."""
 
     id: str
     text: str = Field(min_length=1)
@@ -18,6 +18,14 @@ class LegalChunk(BaseModel):
     domain: str | None = None
     effective_date: str | None = None
     page_number: int | None = Field(default=None, ge=1)
+
+    @field_validator("source_url")
+    @classmethod
+    def require_official_indian_domain(cls, value: HttpUrl) -> HttpUrl:
+        host = value.host.lower().rstrip(".")
+        if not (host.endswith(".gov.in") or host.endswith(".nic.in")):
+            raise ValueError("source_url must use an official .gov.in or .nic.in domain")
+        return value
 
     def metadata(self) -> dict[str, str | int]:
         return {

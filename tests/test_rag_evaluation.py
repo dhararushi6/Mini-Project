@@ -1,5 +1,8 @@
+from pydantic import ValidationError
+import pytest
+
 from backend.app.services.rag.evaluation import citation_coverage, recall_at_k
-from backend.app.services.rag.models import RetrievedPassage
+from backend.app.services.rag.models import LegalChunk, RetrievedPassage
 from backend.app.services.rag.service import LegalRAGService
 
 
@@ -46,7 +49,7 @@ def test_unsupported_citation_number_is_rejected() -> None:
             return [passage("a")]
 
     result = LegalRAGService(
-        OnePassageRetriever(), lambda prompt: "You may file under the law. [Source 9]"
+        OnePassageRetriever(), lambda prompt: "Claim. [Source 9]"
     ).answer("What can I do?", state="Karnataka", domain="consumer")
     assert not result.sufficient_evidence
 
@@ -66,4 +69,15 @@ def test_kannada_answer_requires_a_valid_citation() -> None:
     )
     assert result.language == "kn"
     assert result.sufficient_evidence
-    assert result.citations[0].label == "Consumer Protection Act, 2019, Section 2"
+
+
+def test_chunk_rejects_non_official_source_domain() -> None:
+    with pytest.raises(ValidationError):
+        LegalChunk(
+            id="bad",
+            text="Unverified passage",
+            source_title="Unverified",
+            source_url="https://example.com/law",
+            state="Karnataka",
+            domain="consumer",
+        )

@@ -10,7 +10,6 @@ from urllib.request import Request, urlopen
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from backend.app.services.rag.models import LegalChunk
 from backend.app.services.rag.retriever import CitationAwareRetriever, make_cross_encoder_reranker
 from backend.app.services.rag.service import LegalRAGService
 
@@ -30,10 +29,6 @@ class SearchRequest(BaseModel):
     state: str = Field(default_factory=lambda: os.getenv("STATE", "Karnataka"), min_length=2)
     domain: str = Field(default_factory=lambda: os.getenv("LEGAL_DOMAIN", "consumer"), min_length=2)
     limit: int = Field(default=5, ge=1, le=10)
-
-
-class IndexRequest(BaseModel):
-    chunks: list[LegalChunk] = Field(min_length=1, max_length=500)
 
 
 def _openai_compatible_generate(prompt: str) -> str:
@@ -105,13 +100,3 @@ def answer_question(request: AnswerRequest) -> dict:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Legal RAG service is unavailable.") from exc
-
-
-@router.post("/index")
-def index_official_chunks(request: IndexRequest) -> dict[str, int]:
-    """Index LegalChunk records prepared by the official-source ingestion pipeline."""
-    try:
-        get_retriever().index(request.chunks)
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail="Could not index legal passages.") from exc
-    return {"indexed": len(request.chunks)}

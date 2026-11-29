@@ -1,0 +1,6 @@
+{"id":"en-complaint","language":"en","query":"What is a consumer complaint and which consumer forum can hear it?","state":"Karnataka","domain":"consumer","expected_source_prefixes":["consumer_protection_act_2019"]}
+{"id":"kn-complaint","language":"kn","query":"ಗ್ರಾಹಕರ ದೂರು ಎಂದರೇನು ಮತ್ತು ಅದನ್ನು ಯಾವ ಗ್ರಾಹಕ ಆಯೋಗದಲ್ಲಿ ಸಲ್ಲಿಸಬಹುದು?","state":"Karnataka","domain":"consumer","expected_source_prefixes":["consumer_protection_act_2019"]}
+{"id":"en-ecommerce","language":"en","query":"What information should an online marketplace show about sellers and grievance handling?","state":"Karnataka","domain":"consumer","expected_source_prefixes":["consumer_ecommerce_rules_2020"]}
+{"id":"kn-ecommerce","language":"kn","query":"ಆನ್‌ಲೈನ್ ಮಾರುಕಟ್ಟೆ ಮಾರಾಟಗಾರರು ಮತ್ತು ದೂರು ಪರಿಹಾರದ ಬಗ್ಗೆ ಯಾವ ಮಾಹಿತಿ ನೀಡಬೇಕು?","state":"Karnataka","domain":"consumer","expected_source_prefixes":["consumer_ecommerce_rules_2020"]}
+{"id":"en-mediation","language":"en","query":"How can a consumer dispute be referred to mediation?","state":"Karnataka","domain":"consumer","expected_source_prefixes":["consumer_mediation_rules_2020"]}
+{"id":"kn-mediation","language":"kn","query":"ಗ್ರಾಹಕ ವಿವಾದವನ್ನು ಮಧ್ಯಸ್ಥಿಕೆಗೆ ಹೇಗೆ ಕಳುಹಿಸಬಹುದು?","state":"Karnataka","domain":"consumer","expected_source_prefixes":["consumer_mediation_rules_2020"]}
