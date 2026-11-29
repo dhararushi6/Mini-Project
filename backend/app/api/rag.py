@@ -16,7 +16,7 @@ from backend.app.services.rag.service import LegalRAGService
 
 load_dotenv()
 
-router = APIRouter(prefix="\/rag", tags=["legal RAG"])
+router = APIRouter(prefix="/rag", tags=["legal RAG"])
 
 
 class AnswerRequest(BaseModel):
