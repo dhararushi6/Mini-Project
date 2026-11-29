@@ -13,12 +13,61 @@ DATE_PATTERNS = [
     rf"\b(?:{MONTH})\s+\d{{1,2}},?\s+\d{{4}}\b",
 ]
 
+# These words commonly identify an organization in a receipt or invoice header.
+_ORGANIZATION_HINTS = (
+    "electronics", "electricals", "technologies", "technology", "solutions",
+    "services", "enterprises", "traders", "trading", "stores", "store",
+    "shop", "mart", "supermarket", "industries", "industry", "company",
+    "corporation", "limited", "ltd", "private", "pvt", "llp", "inc",
+    "bank", "hospital", "clinic", "pharmacy", "agency", "agency",
+)
+_HEADER_STOP_PATTERNS = (
+    r"\b(?:invoice|receipt|bill)\s*(?:no\.?|number|#)?\b",
+    r"\b(?:date|customer|buyer|purchaser|order\s*(?:id|no|number))\b",
+    r"\b(?:phone|mobile|contact|email)\b",
+    r"\b(?:gstin|tax\s*invoice|payment|total|subtotal)\b",
+    r"\d{1,2}[/-]\d{1,2}[/-]\d{2,4}",
+    r"@",
+)
+
 
 def _first_match(patterns: list[str], text: str) -> str:
     for pattern in patterns:
         match = re.search(pattern, text, flags=re.IGNORECASE | re.MULTILINE)
         if match:
             return (match.group(1) if match.lastindex else match.group(0)).strip(" :#-\t")
+    return ""
+
+
+def _infer_seller_from_header(text: str) -> str:
+    """Conservatively infer an unlabelled business name from the document header.
+
+    This is a candidate, not a verified identity. It only examines the lines
+    before the first address/contact/transaction detail and requires a
+    recognizable organization-related word.
+    """
+    ignored_exact = {
+        "sample receipt", "receipt", "invoice", "tax invoice", "bill",
+        "demo document", "document", "original", "duplicate",
+    }
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+
+    for raw_line in lines[:15]:
+        line = re.sub(r"^\[Page\s+\d+\]\s*", "", raw_line, flags=re.IGNORECASE).strip()
+        if not line:
+            continue
+        if any(re.search(pattern, line, flags=re.IGNORECASE) for pattern in _HEADER_STOP_PATTERNS):
+            break
+        normalized = re.sub(r"[^a-z0-9 ]", "", line.casefold()).strip()
+        if normalized in ignored_exact:
+            continue
+        if len(line) > 70 or not re.search(r"[A-Za-z]", line):
+            continue
+        words = normalized.split()
+        if len(words) < 2:
+            continue
+        if any(hint in words for hint in _ORGANIZATION_HINTS):
+            return line
     return ""
 
 
@@ -44,6 +93,11 @@ def extract_facts(text: str, pages: list[dict[str, Any]]) -> list[dict[str, Any]
     else:
         document_type = "Unknown"
 
+    labelled_seller = _first_match([
+        r"(?:seller|vendor|company|opposite party|service provider)\s*[:\-]\s*([^\n,;]+)"
+    ], text)
+    seller = labelled_seller or _infer_seller_from_header(text)
+
     candidates: list[tuple[str, str]] = [
         ("Document type", document_type),
         (
@@ -52,12 +106,7 @@ def extract_facts(text: str, pages: list[dict[str, Any]]) -> list[dict[str, Any]
                 r"(?:customer|buyer|complainant|purchaser)\s*[:\-]\s*([^\n,;]+)"
             ], text),
         ),
-        (
-            "Seller / opposite party",
-            _first_match([
-                r"(?:seller|vendor|company|opposite party|service provider)\s*[:\-]\s*([^\n,;]+)"
-            ], text),
-        ),
+        ("Seller / opposite party", seller),
         (
             "Order / invoice ID",
             _first_match([
