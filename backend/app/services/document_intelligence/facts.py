@@ -249,6 +249,24 @@ def extract_facts(text: str, pages: list[dict[str, Any]]) -> list[dict[str, Any]
         flags=re.IGNORECASE,
     )
 
+    # In common receipt tables, the product row is not explicitly labelled
+    # "Item amount". Use the amounts in the item-details section before
+    # delivery/subtotal rows as a cautious candidate for user review.
+    if not labelled_amounts.get("Item amount"):
+        item_section = re.search(
+            r"item\s+details(.*?)(?=delivery\s+charge|shipping\s+(?:charge|fee)|subtotal|total\s+paid|$)",
+            text,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        if item_section:
+            item_values = re.findall(
+                r"(?:₹|INR\s?|Rs\.?\s?)([\d,]+(?:\.\d{1,2})?)",
+                item_section.group(1),
+                flags=re.IGNORECASE,
+            )
+            if item_values:
+                labelled_amounts["Item amount"] = item_values[-1]
+
     for field in amount_labels:
         facts.append((field, labelled_amounts.get(field, "")))
 
