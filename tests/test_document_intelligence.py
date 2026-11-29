@@ -83,5 +83,34 @@ class DocumentFactTests(unittest.TestCase):
         self.assertEqual(facts["Customer / complainant"]["source_page"], 1)
 
 
+    def test_combined_amounts_on_different_pages_do_not_claim_one_source_page(self):
+        pages = [
+            {"page_number": 1, "text": "Item amount: Rs. 18,000"},
+            {"page_number": 2, "text": "Delivery charge: Rs. 2,000"},
+        ]
+        text = "[Page 1]\\nItem amount: Rs. 18,000\\n[Page 2]\\nDelivery charge: Rs. 2,000"
+        facts = {
+            item["field"]: item
+            for item in extract_facts(text, pages)
+        }
+
+        self.assertIsNone(facts["Amount(s)"]["source_page"])
+
+    def test_issue_source_page_points_to_page_with_matching_keyword(self):
+        pages = [
+            {"page_number": 1, "text": "Invoice issued to customer."},
+            {"page_number": 2, "text": "The product was not delivered."},
+        ]
+        text = "[Page 1]\\nInvoice issued to customer.\\n[Page 2]\\nThe product was not delivered."
+        facts = {
+            item["field"]: item
+            for item in extract_facts(text, pages)
+        }
+
+        self.assertEqual(
+            facts["Possible issue (keyword-based)"]["source_page"], 2
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
