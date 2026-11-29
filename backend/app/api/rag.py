@@ -4,16 +4,19 @@ import json
 import os
 from functools import lru_cache
 from typing import Literal
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from backend.app.services.rag.retriever import CitationAwareRetriever, make_cross_encoder_reranker
 from backend.app.services.rag.service import LegalRAGService
 
-router = APIRouter(prefix="/rag", tags=["legal RAG"])
+load_dotenv()
+
+router = APIRouter(prefix="\/rag", tags=["legal RAG"])
 
 
 class AnswerRequest(BaseModel):
@@ -31,30 +34,36 @@ class SearchRequest(BaseModel):
     limit: int = Field(default=5, ge=1, le=10)
 
 
-def _openai_compatible_generate(prompt: str) -> str:
-    base_url = os.getenv("LLM_BASE_URL", "http://localhost:11434/v1").rstrip("/")
-    model = os.getenv("LLM_MODEL", "llama3.1")
-    payload = json.dumps({
-        "model": model,
-        "messages": [{"role": "user", "content": prompt}],
-        "temperature": 0.1,
-    }).encode("utf-8")
-    headers = {"Content-Type": "application/json"}
-    api_key = os.getenv("LLM_API_KEY")
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
+def _groq_generate(prompt: str) -> str:
+    """Generate only after official retrieval, using Groq's OpenAI-compatible API."""
+    api_key = os.getenv("GROQ_API_KEY")
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY is not configured. Add it to .env before starting the API.")
+
+    base_url = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
+    model = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+    payload = json.dumps(
+        {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.1,
+        }
+    ).encode("utf-8")
     request = Request(
         f"{base_url}/chat/completions",
         data=payload,
-        headers=headers,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        },
         method="POST",
     )
     try:
         with urlopen(request, timeout=90) as response:
             result = json.loads(response.read().decode("utf-8"))
         return result["choices"][0]["message"]["content"]
-    except (URLError, TimeoutError, KeyError, IndexError, json.JSONDecodeError) as exc:
-        raise RuntimeError("Configured LLM endpoint could not answer") from exc
+    except (HTTPError, URLError, TimeoutError, KeyError, IndexError, json.JSONDecodeError) as exc:
+        raise RuntimeError("Groq could not generate an answer.") from exc
 
 
 @lru_cache(maxsize=1)
@@ -87,7 +96,7 @@ def search_sources(request: SearchRequest) -> dict:
 def answer_question(request: AnswerRequest) -> dict:
     """Generate a selected-language answer only after filtered official retrieval."""
     try:
-        service = LegalRAGService(get_retriever(), _openai_compatible_generate)
+        service = LegalRAGService(get_retriever(), _groq_generate)
         result = service.answer(
             request.question,
             state=request.state,
