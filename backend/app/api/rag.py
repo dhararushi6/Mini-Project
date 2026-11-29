@@ -45,8 +45,19 @@ def _groq_generate(prompt: str) -> str:
     payload = json.dumps(
         {
             "model": model,
-            "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0.1,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are an evidence-only legal-information assistant. "
+                        "Every legal statement must cite the provided passages using the "
+                        "literal bracket format [Source 1], [Source 2], and so on. "
+                        "Do not use another citation style."
+                    ),
+                },
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": 0.01,
         }
     ).encode("utf-8")
     request = Request(
