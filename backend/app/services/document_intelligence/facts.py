@@ -1,127 +1,166 @@
-"""Explainable, rule-based extraction of candidate facts from document text."""
+"""Find useful, reviewable details in text extracted from a document.
+
+These are simple text rules, not an AI model. Every result is only a suggestion:
+the person using the app must check it against the original document.
+"""
 
 import re
 from typing import Any
 
-MONTH = (
-    r"January|February|March|April|May|June|July|August|September|October|"
-    r"November|December"
+MONTH_NAMES = (
+    "January|February|March|April|May|June|July|August|September|October|"
+    "November|December"
 )
+
 DATE_PATTERNS = [
     rf"\b\d{{1,2}}[/-]\d{{1,2}}[/-]\d{{2,4}}\b",
-    rf"\b\d{{1,2}}\s+(?:{MONTH})\s+\d{{4}}\b",
-    rf"\b(?:{MONTH})\s+\d{{1,2}},?\s+\d{{4}}\b",
+    rf"\b\d{{1,2}}\s+(?:{MONTH_NAMES})\s+\d{{4}}\b",
+    rf"\b(?:{MONTH_NAMES})\s+\d{{1,2}},?\s+\d{{4}}\b",
 ]
 
-# These words commonly identify an organization in a receipt or invoice header.
-_ORGANIZATION_HINTS = (
-    "electronics", "electricals", "technologies", "technology", "solutions",
+# These terms are a clue that a line may be a business name.
+BUSINESS_WORDS = {
+    "electronics", "electricals", "technology", "technologies", "solutions",
     "services", "enterprises", "traders", "trading", "stores", "store",
-    "shop", "mart", "supermarket", "industries", "industry", "company",
+    "mart", "supermarket", "industries", "industry", "company",
     "corporation", "limited", "ltd", "private", "pvt", "llp", "inc",
-    "bank", "hospital", "clinic", "pharmacy", "agency", "agency",
-)
-_HEADER_STOP_PATTERNS = (
-    r"\b(?:invoice|receipt|bill)\s*(?:no\.?|number|#)?\b",
-    r"\b(?:date|customer|buyer|purchaser|order\s*(?:id|no|number))\b",
-    r"\b(?:phone|mobile|contact|email)\b",
-    r"\b(?:gstin|tax\s*invoice|payment|total|subtotal)\b",
-    r"\d{1,2}[/-]\d{1,2}[/-]\d{2,4}",
-    r"@",
+    "bank", "hospital", "clinic", "pharmacy", "agency", "motors",
+}
+
+# A receipt title should be skipped, not treated as the end of the header.
+DOCUMENT_TITLES = {
+    "receipt", "sample receipt", "invoice", "tax invoice", "bill",
+    "cash memo", "demo document", "original", "duplicate",
+}
+
+# Once one of these appears, the business-name part of the header is probably over.
+HEADER_DETAIL_WORDS = (
+    "customer:", "buyer:", "purchaser:", "seller:", "vendor:",
+    "invoice no", "invoice number", "order id", "order no",
+    "phone:", "mobile:", "contact:", "email:", "date:",
+    "gstin:", "payment:", "subtotal", "total",
 )
 
 
-def _first_match(patterns: list[str], text: str) -> str:
+def _find_label_value(patterns: list[str], text: str) -> str:
+    """Return the first value following one of the supplied labels."""
     for pattern in patterns:
         match = re.search(pattern, text, flags=re.IGNORECASE | re.MULTILINE)
         if match:
-            return (match.group(1) if match.lastindex else match.group(0)).strip(" :#-\t")
+            return match.group(1).strip(" :#-\t")
     return ""
 
 
-def _infer_seller_from_header(text: str) -> str:
-    """Conservatively infer an unlabelled business name from the document header.
+def _find_business_in_header(text: str) -> str:
+    """Look for a likely business name near the top of a receipt or invoice.
 
-    This is a candidate, not a verified identity. It only examines the lines
-    before the first address/contact/transaction detail and requires a
-    recognizable organization-related word.
+    This is deliberately cautious. It skips common document headings and stops
+    when it reaches address or transaction details. It does not prove who the
+    legal seller is, so the result still needs user confirmation.
     """
-    ignored_exact = {
-        "sample receipt", "receipt", "invoice", "tax invoice", "bill",
-        "demo document", "document", "original", "duplicate",
-    }
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-
-    for raw_line in lines[:15]:
+    for raw_line in text.splitlines()[:15]:
         line = re.sub(r"^\[Page\s+\d+\]\s*", "", raw_line, flags=re.IGNORECASE).strip()
         if not line:
             continue
-        if any(re.search(pattern, line, flags=re.IGNORECASE) for pattern in _HEADER_STOP_PATTERNS):
+
+        cleaned = re.sub(r"[^a-z0-9 ]", "", line.casefold()).strip()
+        if cleaned in DOCUMENT_TITLES:
+            continue
+
+        # Address, contact and transaction lines usually come after the shop name.
+        if any(word in line.casefold() for word in HEADER_DETAIL_WORDS):
             break
-        normalized = re.sub(r"[^a-z0-9 ]", "", line.casefold()).strip()
-        if normalized in ignored_exact:
+        if re.match(r"^\d+\s+\S+", line):  # e.g. "12 Market Road"
+            break
+        if "@" in line or re.search(r"\b\d{6}\b", line):
+            break
+
+        words = cleaned.split()
+        if len(line) > 70 or len(words) < 2:
             continue
-        if len(line) > 70 or not re.search(r"[A-Za-z]", line):
-            continue
-        words = normalized.split()
-        if len(words) < 2:
-            continue
-        if any(hint in words for hint in _ORGANIZATION_HINTS):
+
+        if BUSINESS_WORDS.intersection(words):
             return line
+
     return ""
 
 
-def _source_page(value: str, pages: list[dict[str, Any]]) -> int | None:
+def _page_for_value(value: str, pages: list[dict[str, Any]]) -> int | None:
+    """Find the page containing a value so the user can check its source."""
     if not value:
         return None
+
     for page in pages:
-        if value.casefold() in page["text"].casefold():
+        if value.casefold() in page.get("text", "").casefold():
             return page["page_number"]
+
     return None
 
 
+def _document_type(text: str) -> str:
+    lower_text = text.casefold()
+
+    if any(word in lower_text for word in ("invoice", "receipt", "bill no", "order id")):
+        return "Receipt / Invoice"
+    if any(word in lower_text for word in ("legal notice", "hereby called upon", "notice is hereby")):
+        return "Legal Notice"
+    if any(word in lower_text for word in ("agreement", "whereas", "tenant", "landlord")):
+        return "Agreement"
+
+    return "Unknown"
+
+
 def extract_facts(text: str, pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Extract candidate facts. Values must be checked by the document owner."""
-    lower = text.casefold()
+    """Extract candidate facts and attach a page number where possible."""
+    seller = _find_label_value(
+        [
+            r"(?:seller|vendor|company|opposite party|service provider|merchant|supplier)"
+            r"\s*[:\-]\s*([^\n,;]+)"
+        ],
+        text,
+    )
 
-    if any(term in lower for term in ("invoice", "receipt", "bill no", "order id")):
-        document_type = "Receipt / Invoice"
-    elif any(term in lower for term in ("legal notice", "hereby called upon", "notice is hereby")):
-        document_type = "Legal Notice"
-    elif any(term in lower for term in ("agreement", "whereas", "tenant", "landlord")):
-        document_type = "Agreement"
-    else:
-        document_type = "Unknown"
+    # Some receipts print the shop name at the top without writing "Seller:".
+    if not seller:
+        seller = _find_business_in_header(text)
 
-    labelled_seller = _first_match([
-        r"(?:seller|vendor|company|opposite party|service provider)\s*[:\-]\s*([^\n,;]+)"
-    ], text)
-    seller = labelled_seller or _infer_seller_from_header(text)
-
-    candidates: list[tuple[str, str]] = [
-        ("Document type", document_type),
+    facts: list[tuple[str, str]] = [
+        ("Document type", _document_type(text)),
         (
             "Customer / complainant",
-            _first_match([
-                r"(?:customer|buyer|complainant|purchaser)\s*[:\-]\s*([^\n,;]+)"
-            ], text),
+            _find_label_value(
+                [r"(?:customer|buyer|complainant|purchaser)\s*[:\-]\s*([^\n,;]+)"],
+                text,
+            ),
         ),
         ("Seller / opposite party", seller),
         (
             "Order / invoice ID",
-            _first_match([
-                r"(?:order\s*(?:id|no\.?|number)|invoice\s*(?:no\.?|number))"
-                r"\s*[:#\-]?\s*([A-Z0-9][A-Z0-9\-\/]+)"
-            ], text),
+            _find_label_value(
+                [
+                    r"(?:order\s*(?:id|no\.?|number)|invoice\s*(?:no\.?|number))"
+                    r"\s*[:#\-]?\s*([A-Z0-9][A-Z0-9\-\/]+)"
+                ],
+                text,
+            ),
         ),
         (
             "Phone number",
-            _first_match([
-                r"(?:phone|mobile|contact)\s*(?:number|no\.?)?\s*[:\-]?"
-                r"\s*((?:\+91[\s-]?)?[6-9]\d{9})"
-            ], text),
+            _find_label_value(
+                [
+                    r"(?:phone|mobile|contact)\s*(?:number|no\.?)?\s*[:\-]?"
+                    r"\s*((?:\+91[\s-]?)?[6-9]\d{9})"
+                ],
+                text,
+            ),
         ),
-        ("Email", _first_match([r"\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b"], text)),
+        (
+            "Email",
+            _find_label_value(
+                [r"\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b"],
+                text,
+            ),
+        ),
     ]
 
     amounts = re.findall(
@@ -129,31 +168,41 @@ def extract_facts(text: str, pages: list[dict[str, Any]]) -> list[dict[str, Any]
         text,
         flags=re.IGNORECASE,
     )
-    candidates.append(("Amount(s)", ", ".join(dict.fromkeys(amounts))))
+    facts.append(("Amount(s)", ", ".join(dict.fromkeys(amounts))))
 
     dates: list[str] = []
     for pattern in DATE_PATTERNS:
         dates.extend(re.findall(pattern, text, flags=re.IGNORECASE))
-    candidates.append(("Dates mentioned", ", ".join(dict.fromkeys(dates))))
+    facts.append(("Dates mentioned", ", ".join(dict.fromkeys(dates))))
 
-    issue_keywords = {
-        "Possible issue: Non-delivery": ("not delivered", "non delivery", "not received", "delivery pending"),
+    issue_terms = {
+        "Possible issue: Non-delivery": (
+            "not delivered", "non delivery", "not received", "delivery pending"
+        ),
         "Possible issue: Refund": ("refund", "money back", "amount not returned"),
-        "Possible issue: Defective product": ("defective", "damaged", "not working", "faulty"),
-        "Possible issue: Service": ("service not provided", "deficiency in service", "poor service"),
-        "Possible issue: Rental / deposit": ("security deposit", "rental deposit", "landlord", "tenant"),
+        "Possible issue: Defective product": (
+            "defective", "damaged", "not working", "faulty"
+        ),
+        "Possible issue: Service": (
+            "service not provided", "deficiency in service", "poor service"
+        ),
+        "Possible issue: Rental / deposit": (
+            "security deposit", "rental deposit", "landlord", "tenant"
+        ),
     }
-    detected = [
-        label for label, keywords in issue_keywords.items()
-        if any(keyword in lower for keyword in keywords)
+    lower_text = text.casefold()
+    found_issues = [
+        label
+        for label, terms in issue_terms.items()
+        if any(term in lower_text for term in terms)
     ]
-    candidates.append(("Possible issue (keyword-based)", "; ".join(detected)))
+    facts.append(("Possible issue (keyword-based)", "; ".join(found_issues)))
 
     return [
         {
             "field": field,
             "value": value,
-            "source_page": _source_page(value, pages),
+            "source_page": _page_for_value(value, pages),
         }
-        for field, value in candidates
+        for field, value in facts
     ]

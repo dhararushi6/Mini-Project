@@ -3,15 +3,21 @@ import unittest
 from backend.app.services.document_intelligence.facts import extract_facts
 
 
-class FactExtractionTests(unittest.TestCase):
-    def test_extracts_labelled_fields_amount_date_and_issue(self):
+class DocumentFactTests(unittest.TestCase):
+    def get_facts(self, text):
+        pages = [{"page_number": 1, "text": text}]
+        return {
+            item["field"]: item
+            for item in extract_facts(text, pages)
+        }
+
+    def test_reads_the_main_details_from_a_receipt(self):
         text = (
             "Receipt\nCustomer: Ananya Rao\nSeller: ABC Electronics\n"
             "Order ID: ORD-12345\nDate: 15/11/2026\nAmount: Rs. 20,000\n"
             "Product not delivered."
         )
-        pages = [{"page_number": 1, "text": text}]
-        facts = {item["field"]: item for item in extract_facts(text, pages)}
+        facts = self.get_facts(text)
 
         self.assertEqual(facts["Customer / complainant"]["value"], "Ananya Rao")
         self.assertEqual(facts["Seller / opposite party"]["value"], "ABC Electronics")
@@ -19,36 +25,40 @@ class FactExtractionTests(unittest.TestCase):
         self.assertEqual(facts["Amount(s)"]["value"], "20,000")
         self.assertIn("15/11/2026", facts["Dates mentioned"]["value"])
         self.assertIn("Non-delivery", facts["Possible issue (keyword-based)"]["value"])
-        self.assertEqual(facts["Customer / complainant"]["source_page"], 1)
 
-    def test_infers_unlabelled_seller_from_receipt_header(self):
+    def test_finds_shop_name_even_when_receipt_has_no_seller_label(self):
+        # This is the layout used in the sample PDF given for the project.
         text = (
             "[Page 1]\nSAMPLE RECEIPT\n"
-            "DEMO DOCUMENT — All names and details are fictional.\n"
-            "ABC Electronics\n12 Market Road, Bengaluru, Karnataka 560001\n"
+            "DEMO DOCUMENT — All names, contact details and transaction details below are fictional.\n"
+            "ABC Electronics\n"
+            "12 Market Road, Bengaluru, Karnataka 560001\n"
             "Phone: 9876543210\nEmail: support@abcelectronics.example\n"
             "Invoice No: INV-2026-1048\nCustomer: Ananya Rao"
         )
-        pages = [{"page_number": 1, "text": text}]
-        facts = {item["field"]: item for item in extract_facts(text, pages)}
+        facts = self.get_facts(text)
 
         self.assertEqual(facts["Seller / opposite party"]["value"], "ABC Electronics")
         self.assertEqual(facts["Seller / opposite party"]["source_page"], 1)
 
-    def test_labelled_seller_takes_precedence_over_header_guess(self):
+    def test_explicit_seller_label_is_used_first(self):
         text = "ABC Electronics\nSeller: Different Vendor Ltd\nCustomer: Asha"
-        pages = [{"page_number": 1, "text": text}]
-        facts = {item["field"]: item for item in extract_facts(text, pages)}
+        facts = self.get_facts(text)
+
         self.assertEqual(facts["Seller / opposite party"]["value"], "Different Vendor Ltd")
 
-    def test_missing_fields_are_blank_not_guessed(self):
-        text = "A document with no labelled details."
-        facts = {item["field"]: item for item in extract_facts(
-            text, [{"page_number": 1, "text": text}]
-        )}
-        self.assertEqual(facts["Customer / complainant"]["value"], "")
+    def test_does_not_make_up_a_seller_when_there_is_no_clue(self):
+        text = "A document with no business name or labelled details."
+        facts = self.get_facts(text)
+
         self.assertEqual(facts["Seller / opposite party"]["value"], "")
-        self.assertIsNone(facts["Customer / complainant"]["source_page"])
+        self.assertIsNone(facts["Seller / opposite party"]["source_page"])
+
+    def test_page_number_is_returned_for_a_found_customer(self):
+        text = "Customer: Ananya Rao"
+        facts = self.get_facts(text)
+
+        self.assertEqual(facts["Customer / complainant"]["source_page"], 1)
 
 
 if __name__ == "__main__":
