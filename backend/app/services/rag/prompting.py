@@ -14,7 +14,8 @@ def build_answer_prompt(
     confirmed_facts: list[str] | None = None,
 ) -> str:
     """Constrain generation to retrieved law and user-confirmed facts."""
-    language_name = "Kannada" if language == "kn" else "English"
+    language_names = {"en": "English", "kn": "Kannada", "hi": "Hindi"}
+    language_name = language_names.get(language, "English")
     evidence = "\n\n".join(
         f"[Source {index}] {passage.citation_label}\n"
         f"Official URL: {passage.source_url}\n"
