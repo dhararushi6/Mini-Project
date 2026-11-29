@@ -20,7 +20,7 @@ class AnswerRequest(BaseModel):
     question: str = Field(min_length=3, max_length=2000)
     state: str = Field(default_factory=lambda: os.getenv("STATE", "Karnataka"), min_length=2)
     domain: str = Field(default_factory=lambda: os.getenv("LEGAL_DOMAIN", "consumer"), min_length=2)
-    language: Literal["en", "kn"] = "en"
+    language: Literal["en", "kn", "hi"] = "en"
     confirmed_facts: list[str] = Field(default_factory=list, max_length=30)
 
 
