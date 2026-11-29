@@ -1,3 +1,5 @@
+import re
+
 from .models import RetrievedPassage
 
 
@@ -7,5 +9,14 @@ def recall_at_k(retrieved: list[RetrievedPassage], expected_chunk_id: str, k: in
 
 
 def citation_coverage(answer_text: str, citation_count: int) -> bool:
-    """Minimal release gate: evidence-backed answers must expose at least one citation."""
-    return bool(answer_text.strip() and citation_count > 0)
+    """Require at least one citation marker and reject references outside retrieved results."""
+    markers = {
+        int(number)
+        for number in re.findall(r"\[Source\s+(\d+)\]", answer_text)
+    }
+    return bool(
+        answer_text.strip()
+        and markers
+        and citation_count > 0
+        and all(1 <= number <= citation_count for number in markers)
+    )

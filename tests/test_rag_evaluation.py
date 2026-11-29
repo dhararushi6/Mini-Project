@@ -23,9 +23,10 @@ def test_recall_at_k_finds_expected_passage() -> None:
     assert recall_at_k([passage("a"), passage("b")], "b", k=2) == 1.0
 
 
-def test_citation_coverage_requires_a_citation() -> None:
-    assert citation_coverage("A source-linked answer", 1)
-    assert not citation_coverage("A source-linked answer", 0)
+def test_citation_coverage_requires_a_valid_citation() -> None:
+    assert citation_coverage("A source-linked answer [Source 1]", 1)
+    assert not citation_coverage("A source-linked answer", 1)
+    assert not citation_coverage("A source-linked answer [Source 9]", 1)
 
 
 def test_empty_retrieval_abstains_without_calling_llm() -> None:
