@@ -76,7 +76,7 @@ class Citation(BaseModel):
 
 class RAGAnswer(BaseModel):
     answer: str
-    language: Literal["en", "kn"] = "en"
+    language: Literal["en", "kn", "hi"] = "en"
     citations: list[Citation] = Field(default_factory=list)
     sufficient_evidence: bool
     safety_notice: str
