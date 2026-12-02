@@ -101,7 +101,7 @@ def _page_for_value(value: str, pages: list[dict[str, Any]]) -> int | None:
             return page["page_number"]
 
     # Joined values use comma-space; preserve thousands separators.
-    parts = [part.strip() for part in re.split(r",\\s+|;", value) if part.strip()]
+    parts = [part.strip() for part in re.split(r",\s+|;", value) if part.strip()]
     if len(parts) <= 1:
         return None
 
