@@ -100,8 +100,8 @@ def _page_for_value(value: str, pages: list[dict[str, Any]]) -> int | None:
         if value.casefold() in page.get("text", "").casefold():
             return page["page_number"]
 
-    # Aggregated values are separated with commas or semicolons by extract_facts.
-    parts = [part.strip() for part in re.split(r"[,;]", value) if part.strip()]
+    # Joined values use comma-space; preserve thousands separators.
+    parts = [part.strip() for part in re.split(r",\\s+|;", value) if part.strip()]
     if len(parts) <= 1:
         return None
 
@@ -232,16 +232,49 @@ def extract_facts(text: str, pages: list[dict[str, Any]]) -> list[dict[str, Any]
     currency_amount = r"(?:₹|INR\s?|Rs\.?\s?)?\s*([\d,]+(?:\.\d{1,2})?)"
     labelled_amounts: dict[str, str] = {}
 
-    # Search the full text so labels and their values may appear on adjacent
-    # lines, as commonly happens in text extracted from PDF receipts.
-    for field, label_pattern in amount_labels.items():
-        match = re.search(
-            rf"\b(?:{label_pattern})\b\s*[:=\-]?\s*{currency_amount}",
-            text,
-            flags=re.IGNORECASE,
-        )
-        if match:
-            labelled_amounts[field] = match.group(1)
+    # Parse receipt rows without mistaking quantity columns for money.
+    lines = text.splitlines()
+    label_patterns = {
+        field: re.compile(rf"\\b(?:{pattern})\\b", re.IGNORECASE)
+        for field, pattern in amount_labels.items()
+    }
+    next_label_pattern = re.compile(
+        r"\\b(?:item\\s+amount|product\\s+amount|item\\s+price|product\\s+price|"
+        r"delivery\\s+charge|shipping\\s+(?:charge|fee)|handling\\s+charge|"
+        r"sub\\s*total|subtotal|tax|gst|cgst|sgst|igst|discount|"
+        r"grand\\s+total|total\\s+paid|amount\\s+paid|final\\s+amount|"
+        r"net\\s+amount|total)\\b",
+        re.IGNORECASE,
+    )
+    currency_value_pattern = re.compile(
+        r"(?:₹|INR\\s?|Rs\\.?\\s*)([\\d,]+(?:\\.\\d{1,2})?)",
+        re.IGNORECASE,
+    )
+
+    for field, pattern in label_patterns.items():
+        for index, line in enumerate(lines):
+            label_match = pattern.search(line)
+            if not label_match:
+                continue
+
+            same_line = currency_value_pattern.search(line[label_match.end():])
+            if same_line:
+                labelled_amounts[field] = same_line.group(1)
+                break
+
+            row_values: list[str] = []
+            for following_line in lines[index + 1:]:
+                if next_label_pattern.search(following_line):
+                    break
+                row_values.extend(
+                    match.group(1)
+                    for match in currency_value_pattern.finditer(following_line)
+                )
+
+            # Last currency value is the row total after quantity/unit price.
+            if row_values:
+                labelled_amounts[field] = row_values[-1]
+                break
 
     all_amounts = re.findall(
         r"(?:₹|INR\s?|Rs\.?\s?)([\d,]+(?:\.\d{1,2})?)",
