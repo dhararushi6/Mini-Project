@@ -235,19 +235,19 @@ def extract_facts(text: str, pages: list[dict[str, Any]]) -> list[dict[str, Any]
     # Parse receipt rows without mistaking quantity columns for money.
     lines = text.splitlines()
     label_patterns = {
-        field: re.compile(rf"\\b(?:{pattern})\\b", re.IGNORECASE)
+        field: re.compile(rf"\b(?:{pattern})\b", re.IGNORECASE)
         for field, pattern in amount_labels.items()
     }
     next_label_pattern = re.compile(
-        r"\\b(?:item\\s+amount|product\\s+amount|item\\s+price|product\\s+price|"
-        r"delivery\\s+charge|shipping\\s+(?:charge|fee)|handling\\s+charge|"
-        r"sub\\s*total|subtotal|tax|gst|cgst|sgst|igst|discount|"
-        r"grand\\s+total|total\\s+paid|amount\\s+paid|final\\s+amount|"
-        r"net\\s+amount|total)\\b",
+        r"\b(?:item\s+amount|product\s+amount|item\s+price|product\s+price|"
+        r"delivery\s+charge|shipping\s+(?:charge|fee)|handling\s+charge|"
+        r"sub\s*total|subtotal|tax|gst|cgst|sgst|igst|discount|"
+        r"grand\s+total|total\s+paid|amount\s+paid|final\s+amount|"
+        r"net\s+amount|total)\b",
         re.IGNORECASE,
     )
     currency_value_pattern = re.compile(
-        r"(?:₹|INR\\s?|Rs\\.?\\s*)([\\d,]+(?:\\.\\d{1,2})?)",
+        r"(?:₹|INR\s?|Rs\.?\s*)([\d,]+(?:\.\d{1,2})?)",
         re.IGNORECASE,
     )
 
