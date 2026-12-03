@@ -1,6 +1,38 @@
 
 import streamlit as st
 from frontend.translations import TRANSLATIONS
+import io
+import speech_recognition as sr
+
+SPEECH_LANGUAGES = {
+    "English": "en-IN",
+    "Hindi": "hi-IN",
+    "Kannada": "kn-IN",
+    "Tamil": "ta-IN",
+    "Telugu": "te-IN",
+    "Marathi": "mr-IN",
+    "Bengali": "bn-IN",
+    "Malayalam": "ml-IN",
+    "Gujarati": "gu-IN",
+}
+
+
+def transcribe_audio(audio, language):
+    recognizer = sr.Recognizer()
+
+    audio_file = io.BytesIO(audio.getvalue())
+
+    with sr.AudioFile(audio_file) as source:
+        audio_data = recognizer.record(source)
+
+    speech_language = SPEECH_LANGUAGES.get(language, "en-IN")
+
+    transcript = recognizer.recognize_google(
+        audio_data,
+        language=speech_language
+    )
+
+    return transcript
 
 
 ASSISTANT_TRANSLATIONS = {
@@ -128,6 +160,10 @@ def show_assistant():
     st.write("")
 
     st.markdown(f"### {t['heading']}")
+    if "pending_voice_text" in st.session_state:
+        st.session_state["legal_question"] = st.session_state.pop(
+        "pending_voice_text"
+    )
 
     question = st.text_area(
         t["question"],
@@ -142,6 +178,24 @@ def show_assistant():
     with col1:
         if hasattr(st, "audio_input"):
             audio = st.audio_input(t["voice"])
+            if audio is not None:
+                if st.button("Transcribe recording", key="transcribe_voice"):
+                    try:
+                        transcript = transcribe_audio(audio, language)
+
+                        st.session_state["pending_voice_text"] = transcript
+
+                        st.success("Voice transcribed. Please review the text.")
+                        st.rerun()
+
+                    except sr.UnknownValueError:
+                        st.error("Could not understand the recording. Please try again.")
+
+                    except sr.RequestError:
+                         st.error("Speech recognition service unavailable. Check your internet connection.")
+
+                    except Exception as e:
+                         st.error(f"Could not process recording: {e}")
         else:
             audio = None
             st.caption("Voice input is not supported by this Streamlit version.")
