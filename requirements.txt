@@ -6,3 +6,5 @@ sentence-transformers
 chromadb
 pypdf
 pytesseract
+PyMuPDF
+Pillow
