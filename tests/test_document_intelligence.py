@@ -56,11 +56,11 @@ class DocumentFactTests(unittest.TestCase):
 
     def test_separates_item_delivery_subtotal_tax_and_total(self):
         text = (
-            "Receipt\\nABC Electronics\\n"
-            "Item Amount: Rs. 18,000.00\\n"
-            "Delivery Charge: Rs. 2,000.00\\n"
-            "Subtotal: Rs. 20,000.00\\n"
-            "GST: Rs. 0.00\\n"
+            "Receipt\nABC Electronics\n"
+            "Item Amount: Rs. 18,000.00\n"
+            "Delivery Charge: Rs. 2,000.00\n"
+            "Subtotal: Rs. 20,000.00\n"
+            "GST: Rs. 0.00\n"
             "Total Paid: Rs. 20,000.00"
         )
         facts = self.get_facts(text)
@@ -71,8 +71,30 @@ class DocumentFactTests(unittest.TestCase):
         self.assertEqual(facts["Tax amount"]["value"], "0.00")
         self.assertEqual(facts["Total paid"]["value"], "20,000.00")
 
+
+    def test_extracts_amounts_when_values_are_on_the_next_line(self):
+        text = (
+            "SAMPLE RECEIPT\nABC Electronics\n"
+            "Wireless headphones\n1\nRs. 18,000.00\nRs. 18,000.00\n"
+            "Delivery charge\n1\nRs. 2,000.00\nRs. 2,000.00\n"
+            "Subtotal\nRs. 20,000.00\n"
+            "Tax\nRs. 0.00\n"
+            "Total paid\nRs. 20,000.00\n"
+            "The product was not delivered; refund requested.\n"
+            "Date\n15/11/2026"
+        )
+        facts = self.get_facts(text)
+
+        self.assertEqual(facts["Delivery charge"]["value"], "2,000.00")
+        self.assertEqual(facts["Subtotal"]["value"], "20,000.00")
+        self.assertEqual(facts["Tax amount"]["value"], "0.00")
+        self.assertEqual(facts["Total paid"]["value"], "20,000.00")
+        self.assertEqual(facts["Document type"]["source_page"], 1)
+        self.assertEqual(facts["Dates mentioned"]["source_page"], 1)
+        self.assertEqual(facts["Possible issue (keyword-based)"]["source_page"], 1)
+
     def test_amount_fields_remain_empty_when_no_amount_is_present(self):
-        facts = self.get_facts("Receipt\\nCustomer: Ananya Rao")
+        facts = self.get_facts("Receipt\nCustomer: Ananya Rao")
         self.assertEqual(facts["Total paid"]["value"], "")
         self.assertEqual(facts["Amount(s)"]["value"], "")
 
@@ -81,6 +103,35 @@ class DocumentFactTests(unittest.TestCase):
         facts = self.get_facts(text)
 
         self.assertEqual(facts["Customer / complainant"]["source_page"], 1)
+
+
+    def test_combined_amounts_on_different_pages_do_not_claim_one_source_page(self):
+        pages = [
+            {"page_number": 1, "text": "Item amount: Rs. 18,000"},
+            {"page_number": 2, "text": "Delivery charge: Rs. 2,000"},
+        ]
+        text = "[Page 1]\nItem amount: Rs. 18,000\n[Page 2]\nDelivery charge: Rs. 2,000"
+        facts = {
+            item["field"]: item
+            for item in extract_facts(text, pages)
+        }
+
+        self.assertIsNone(facts["Amount(s)"]["source_page"])
+
+    def test_issue_source_page_points_to_page_with_matching_keyword(self):
+        pages = [
+            {"page_number": 1, "text": "Invoice issued to customer."},
+            {"page_number": 2, "text": "The product was not delivered."},
+        ]
+        text = "[Page 1]\nInvoice issued to customer.\n[Page 2]\nThe product was not delivered."
+        facts = {
+            item["field"]: item
+            for item in extract_facts(text, pages)
+        }
+
+        self.assertEqual(
+            facts["Possible issue (keyword-based)"]["source_page"], 2
+        )
 
 
 if __name__ == "__main__":

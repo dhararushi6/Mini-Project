@@ -86,15 +86,71 @@ def _find_business_in_header(text: str) -> str:
 
 
 def _page_for_value(value: str, pages: list[dict[str, Any]]) -> int | None:
-    """Find the page containing a value so the user can check its source."""
+    """Return a source page when all parts of a fact point to the same page.
+
+    Combined values can contain several dates or amounts. A single page number
+    is only returned when every part is found on that same page; otherwise the
+    source remains unknown rather than pointing to a misleading page.
+    """
     if not value:
         return None
 
+    # Prefer an exact match for ordinary single-value facts.
     for page in pages:
         if value.casefold() in page.get("text", "").casefold():
             return page["page_number"]
 
-    return None
+    # Joined values use comma-space; preserve thousands separators.
+    parts = [part.strip() for part in re.split(r",\s+|;", value) if part.strip()]
+    if len(parts) <= 1:
+        return None
+
+    matching_pages: set[int] = set()
+    for part in parts:
+        found = next(
+            (
+                page["page_number"]
+                for page in pages
+                if part.casefold() in page.get("text", "").casefold()
+            ),
+            None,
+        )
+        if found is None:
+            return None
+        matching_pages.add(found)
+
+    return next(iter(matching_pages)) if len(matching_pages) == 1 else None
+
+
+def _page_for_issue(value: str, pages: list[dict[str, Any]]) -> int | None:
+    """Find the page containing the keyword that triggered a possible issue."""
+    issue_terms = {
+        "Non-delivery": ("not delivered", "non delivery", "not received", "delivery pending"),
+        "Refund": ("refund", "money back", "amount not returned"),
+        "Defective product": ("defective", "damaged", "not working", "faulty"),
+        "Service": ("service not provided", "deficiency in service", "poor service"),
+        "Rental / deposit": ("security deposit", "rental deposit", "landlord", "tenant"),
+    }
+    if not value:
+        return None
+
+    labels = [part.strip().replace("Possible issue: ", "") for part in value.split(";")]
+    matched_pages: set[int] = set()
+    for label in labels:
+        terms = issue_terms.get(label, ())
+        page_number = next(
+            (
+                page["page_number"]
+                for page in pages
+                if any(term in page.get("text", "").casefold() for term in terms)
+            ),
+            None,
+        )
+        if page_number is None:
+            return None
+        matched_pages.add(page_number)
+
+    return next(iter(matched_pages)) if len(matched_pages) == 1 else None
 
 
 def _document_type(text: str) -> str:
@@ -176,15 +232,48 @@ def extract_facts(text: str, pages: list[dict[str, Any]]) -> list[dict[str, Any]
     currency_amount = r"(?:₹|INR\s?|Rs\.?\s?)?\s*([\d,]+(?:\.\d{1,2})?)"
     labelled_amounts: dict[str, str] = {}
 
-    for line in text.splitlines():
-        for field, label_pattern in amount_labels.items():
-            match = re.search(
-                rf"\b(?:{label_pattern})\b\s*[:=\-]?\s*{currency_amount}",
-                line,
-                flags=re.IGNORECASE,
-            )
-            if match:
-                labelled_amounts[field] = match.group(1)
+    # Parse receipt rows without mistaking quantity columns for money.
+    lines = text.splitlines()
+    label_patterns = {
+        field: re.compile(rf"\b(?:{pattern})\b", re.IGNORECASE)
+        for field, pattern in amount_labels.items()
+    }
+    next_label_pattern = re.compile(
+        r"\b(?:item\s+amount|product\s+amount|item\s+price|product\s+price|"
+        r"delivery\s+charge|shipping\s+(?:charge|fee)|handling\s+charge|"
+        r"sub\s*total|subtotal|tax|gst|cgst|sgst|igst|discount|"
+        r"grand\s+total|total\s+paid|amount\s+paid|final\s+amount|"
+        r"net\s+amount|total)\b",
+        re.IGNORECASE,
+    )
+    currency_value_pattern = re.compile(
+        r"(?:₹|INR\s?|Rs\.?\s*)([\d,]+(?:\.\d{1,2})?)",
+        re.IGNORECASE,
+    )
+
+    for field, pattern in label_patterns.items():
+        for index, line in enumerate(lines):
+            label_match = pattern.search(line)
+            if not label_match:
+                continue
+
+            same_line = currency_value_pattern.search(line[label_match.end():])
+            if same_line:
+                labelled_amounts[field] = same_line.group(1)
+                break
+
+            row_values: list[str] = []
+            for following_line in lines[index + 1:]:
+                if next_label_pattern.search(following_line):
+                    break
+                row_values.extend(
+                    match.group(1)
+                    for match in currency_value_pattern.finditer(following_line)
+                )
+
+            # Last currency value is the row total after quantity/unit price.
+            if row_values:
+                labelled_amounts[field] = row_values[-1]
                 break
 
     all_amounts = re.findall(
@@ -192,6 +281,24 @@ def extract_facts(text: str, pages: list[dict[str, Any]]) -> list[dict[str, Any]
         text,
         flags=re.IGNORECASE,
     )
+
+    # In common receipt tables, the product row is not explicitly labelled
+    # "Item amount". Use the amounts in the item-details section before
+    # delivery/subtotal rows as a cautious candidate for user review.
+    if not labelled_amounts.get("Item amount"):
+        item_section = re.search(
+            r"item\s+details(.*?)(?=delivery\s+charge|shipping\s+(?:charge|fee)|subtotal|total\s+paid|$)",
+            text,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        if item_section:
+            item_values = re.findall(
+                r"(?:₹|INR\s?|Rs\.?\s?)([\d,]+(?:\.\d{1,2})?)",
+                item_section.group(1),
+                flags=re.IGNORECASE,
+            )
+            if item_values:
+                labelled_amounts["Item amount"] = item_values[-1]
 
     for field in amount_labels:
         facts.append((field, labelled_amounts.get(field, "")))
@@ -235,7 +342,15 @@ def extract_facts(text: str, pages: list[dict[str, Any]]) -> list[dict[str, Any]
         {
             "field": field,
             "value": value,
-            "source_page": _page_for_value(value, pages),
+            "source_page": (
+                pages[0]["page_number"]
+                if field == "Document type" and pages
+                else (
+                    _page_for_issue(value, pages)
+                    if field == "Possible issue (keyword-based)"
+                    else _page_for_value(value, pages)
+                )
+            ),
         }
         for field, value in facts
     ]
