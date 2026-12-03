@@ -8,3 +8,4 @@ pypdf
 pytesseract
 PyMuPDF
 Pillow
+SpeechRecognition
