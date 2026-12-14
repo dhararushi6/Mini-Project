@@ -1,0 +1,40 @@
+FROM python:3.11-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin tesseract-ocr-kan \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN useradd -m -u 1000 user
+WORKDIR /home/user/app
+
+COPY requirements.txt ./
+# CPU-only PyTorch avoids bundling GPU libraries that the function cannot use.
+RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.5,<3" \
+    && pip install -r requirements.txt
+
+COPY --chown=user:user . .
+RUN mkdir -p /home/user/app/data/processed /home/user/.cache/huggingface \
+    && chown -R user:user /home/user
+
+USER user
+ENV HOME=/home/user \
+    HF_HOME=/home/user/.cache/huggingface \
+    HF_HUB_DISABLE_XET=1 \
+    PYTHONPATH=/home/user/app \
+    EMBEDDING_MODEL=intfloat/multilingual-e5-small \
+    OMP_NUM_THREADS=1 \
+    PORT=7860
+
+RUN python scripts/build_consumer_corpus.py \
+    && python scripts/index_consumer_corpus.py \
+    && python scripts/index_consumer_corpus.py --input data/seed/official_housing_tenancy_demo.jsonl \
+    && python scripts/index_consumer_corpus.py --input data/seed/statutory_excerpts.jsonl \
+    && python scripts/evaluate_retrieval.py
+
+EXPOSE 7860
+CMD ["python", "scripts/start_vercel.py"]

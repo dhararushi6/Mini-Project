@@ -2,7 +2,81 @@
 import streamlit as st
 from frontend.translations import TRANSLATIONS
 import io
+import json
+import os
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 import speech_recognition as sr
+from frontend.components.speech import read_answer
+from frontend.pages.deadlines import show_deadline_panel
+from frontend.services.intake import suggest_issue
+
+
+def ask_rag(question, language, confirmed_facts, domain="consumer", back_translate=False, *, on_progress=None):
+    facts = [f"{key}: {', '.join(map(str, value)) if isinstance(value, list) else value}"
+             for key, value in confirmed_facts.items() if value]
+    payload = json.dumps({"question": question, "language": {"English": "en", "Hindi": "hi", "Kannada": "kn"}.get(language, "en"),
+                          "state": "Karnataka", "domain": domain, "confirmed_facts": facts[:30],
+                          "request_back_translation": back_translate}).encode("utf-8")
+    url = os.getenv("LEGAL_API_URL", "http://127.0.0.1:8000").rstrip("/")
+    request = Request(f"{url}/rag/answer/stream", data=payload, headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        try:
+            with urlopen(request, timeout=120) as response:
+                for line in response:
+                    event = json.loads(line.decode("utf-8"))
+                    if on_progress:
+                        on_progress(event)
+                    if event.get("stage") == "complete":
+                        return event["answer"]
+                    if event.get("stage") == "error":
+                        raise RuntimeError(event.get("message", "The legal API could not prepare an answer."))
+                raise RuntimeError("The answer was interrupted. Please try again.")
+        except HTTPError as exc:
+            if exc.code != 404:
+                raise
+            # Keep the interface usable until an older running backend is restarted.
+            legacy = Request(f"{url}/rag/answer", data=payload, headers={"Content-Type": "application/json"}, method="POST")
+            with urlopen(legacy, timeout=420) as response:
+                return json.load(response)
+    except HTTPError as exc:
+        raise RuntimeError(f"Legal API returned HTTP {exc.code}.") from exc
+    except (URLError, TimeoutError, OSError, ValueError, KeyError) as exc:
+        raise RuntimeError("Could not reach the legal API. Check that the backend is running.") from exc
+
+
+def answer_progress(status, preview):
+    """Show a citation-checked answer as soon as it is ready for translation."""
+    labels = {
+        "loading": "Preparing the local source index…",
+        "retrieving": "Finding relevant official sources…",
+        "generating": "Sources found. Preparing the answer…",
+        "checking_citations": "Checking the answer's source markers…",
+        "translating": "Answer ready. Preparing the back-translation…",
+        "retrying_translation": "Retrying the back-translation…",
+    }
+
+    def update(event):
+        stage = event.get("stage")
+        if stage in labels:
+            status.update(label=labels[stage])
+        if stage == "translating" and event.get("answer"):
+            with preview.container(border=True):
+                st.caption("Answer ready. The translation is still being prepared; check the sources when the full result appears.")
+                st.write(event["answer"].get("answer", ""))
+
+    return update
+
+
+def show_back_translation(result):
+    if result.get("back_translation"):
+        st.subheader("Back-translation for review")
+        st.write(result["back_translation"])
+        st.warning("Compare this with the official source. Back-translation is not a verified meaning or accuracy score.")
+        if result.get("meaning_similarity") is not None:
+            st.caption(f"Uncalibrated semantic similarity to cited indexed text: {result['meaning_similarity']:.2f}. This does not test legal entailment or certify translation.")
+    elif result.get("meaning_review_status") == "unavailable":
+        st.warning("Back-translation was unavailable; meaning has not been checked. You can try the question again.")
 
 SPEECH_LANGUAGES = {
     "English": "en-IN",
@@ -159,6 +233,8 @@ def show_assistant():
     st.write("")
     st.write("")
 
+    show_deadline_panel(key_prefix="assistant_")
+
     st.markdown(f"### {t['heading']}")
     if "pending_voice_text" in st.session_state:
         st.session_state["legal_question"] = st.session_state.pop(
@@ -172,12 +248,16 @@ def show_assistant():
         label_visibility="collapsed",
         key="legal_question"
     )
+    suggestion = suggest_issue(question)
+    if suggestion:
+        st.caption(f"Keyword suggestion: {suggestion}. Confirm or change the issue using the selector above; this is not a legal classification.")
 
     col1, col2 = st.columns([1, 1])
 
     with col1:
         if hasattr(st, "audio_input"):
             audio = st.audio_input(t["voice"])
+            st.caption("Transcription sends the recording to Google's speech-recognition service when you press Transcribe.")
             if audio is not None:
                 if st.button("Transcribe recording", key="transcribe_voice"):
                     try:
@@ -215,24 +295,45 @@ def show_assistant():
 
     st.write("")
 
-    
-    if st.button(t["explore"], use_container_width=True):
+    st.caption("Questions are sent to the configured language-model provider. Avoid entering sensitive information unless you want to share it with that provider.")
+    include_facts = st.checkbox("Include my confirmed document facts in this question", value=False)
+    back_translate = False
+    if language != "English":
+        back_translate = st.checkbox("Back-translate the answer for my review", value=False,
+                                     help="This makes another request to the language-model provider. It does not certify legal meaning.")
+    domain = {"Consumer": "consumer", "Homebuyer / builder": "housing", "Tenant / rental": "tenancy"}.get(
+        st.session_state.get("issue_type", "Consumer"), "consumer")
+    facts_to_send = st.session_state.get("confirmed_facts", {}) if include_facts else {}
+    current_context = (question.strip(), language, domain, include_facts, back_translate,
+                       json.dumps(facts_to_send, ensure_ascii=False, sort_keys=True))
+    if domain != "consumer":
+        st.info("This issue path has limited source coverage. The app will abstain if relevant sources are not indexed.")
 
-        if not question.strip() and audio is None:
+    
+    if st.button(t["explore"], width="stretch"):
+
+        if len(question.strip()) < 3:
             st.warning(t["empty"])
 
         else:
-            st.session_state["submitted_question"] = question.strip()
-            st.session_state["show_answer_panel"] = True
-
-            if audio is not None and not question.strip():
-                st.info(
-                    "Voice recording captured. "
-                    "Transcription will be connected with the backend."
-                )
+            st.session_state.pop("rag_result", None)
+            st.session_state.pop("confirm_speech_review", None)
+            try:
+                with st.status("Preparing the local source index…", expanded=True) as status:
+                    preview = st.empty()
+                    st.session_state["rag_result"] = ask_rag(question.strip(), language, facts_to_send, domain, back_translate,
+                                                             on_progress=answer_progress(status, preview))
+                    preview.empty()
+                    status.update(label="Answer ready for review", state="complete", expanded=False)
+                st.session_state["submitted_question"] = question.strip()
+                st.session_state["rag_result_context"] = current_context
+            except RuntimeError as exc:
+                st.error(str(exc))
 
     # Answer and evidence panel
-    if st.session_state.get("show_answer_panel", False):
+    if st.session_state.get("rag_result") and st.session_state.get("rag_result_context") != current_context:
+        st.info("The question, issue, language or sharing choices changed. Ask again to update the answer.")
+    elif st.session_state.get("rag_result"):
 
         result_t = RESULT_TRANSLATIONS.get(
             language,
@@ -244,8 +345,7 @@ def show_assistant():
 
         with st.container(border=True):
 
-            st.markdown(f"**{result_t['status']}**")
-            st.info(result_t["description"])
+            result = st.session_state["rag_result"]
 
             submitted_question = st.session_state.get(
                 "submitted_question", ""
@@ -255,26 +355,32 @@ def show_assistant():
                 st.markdown("**Your question**")
                 st.write(submitted_question)
 
-            st.divider()
-
-            st.markdown(f"#### {result_t['evidence']}")
-
-            evidence_fields = [
-                result_t["source_name"],
-                result_t["provision"],
-                result_t["passage"],
-                result_t["url"],
-                result_t["jurisdiction"],
-                result_t["verified"],
-            ]
-
-            for field in evidence_fields:
-                st.markdown(f"- {field}")
-
-            st.caption(
-                "No legal answer or source has been verified yet. "
-                "This panel is ready for backend integration."
-            )
+            answer_col, source_col = st.columns(2, wrap=False)
+            with answer_col:
+                st.subheader("Answer")
+                st.caption("Generated draft for review. Citation markers alone do not establish that a claim is supported.")
+                st.write(result.get("answer", "No answer returned."))
+                st.caption("Speech uses the browser or device voice service; language availability and privacy depend on that service.")
+                read_answer(result.get("answer", ""), language, key="assistant_speech")
+                show_back_translation(result)
+            with source_col:
+                st.subheader("Indexed sources")
+                st.caption("Check the official document. Indexed text may be a short extract or a summary, and citations do not independently prove every claim.")
+                for index, citation in enumerate(result.get("citations", []), 1):
+                    st.markdown(f"**Source {index}: {citation.get('label', 'Official source')}**")
+                    kind = citation.get("text_kind", "unknown")
+                    st.caption({"summary": "Indexed text: summary, not a quotation.", "extracted": "Indexed text: extracted from a PDF; check the original page.", "unknown": "Indexed text type is unknown; check the original source."}.get(kind, "Indexed text type is unknown; check the original source."))
+                    if citation.get("text"):
+                        st.write(citation["text"])
+                    if citation.get("effective_date"):
+                        st.caption(f"Date in index: {citation['effective_date']}")
+                    st.link_button("Open official source", citation["url"], key=f"rag_source_{index}")
+                if not result.get("citations"):
+                    st.info("No matching source was returned.")
+            if result.get("safety_notice"):
+                st.caption(result["safety_notice"])
+            for item in result.get("missing_information", []):
+                st.info(item)
 
     st.caption(t["disclaimer"])
 

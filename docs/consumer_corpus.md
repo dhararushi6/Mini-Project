@@ -1,6 +1,6 @@
 # Consumer Law Corpus
 
-This corpus is generated from the five official PDFs listed in `data/manifests/official_consumer_sources.json`.
+The default build copies source-linked demo summaries; these are not exact statutory quotations. The optional official refresh extracts candidate text from government PDFs. Extraction and a government URL alone do not establish legal accuracy, currency, applicability, or human verification.
 
 ## Build
 
@@ -8,7 +8,9 @@ This corpus is generated from the five official PDFs listed in `data/manifests/o
 python scripts/build_consumer_corpus.py --target 250
 ```
 
-The builder writes `data/processed/karnataka_consumer_official_corpus.jsonl`. Every record includes the official source URL, page number, document checksum, Act/rule name, Karnataka/consumer metadata, and a section hint where one can be detected.
+To extract candidates from the configured PDFs instead, use `python scripts/build_consumer_corpus.py --refresh-official --target 250`. A failed refresh leaves any existing output unchanged. A cached PDF is reused; the option does not force a fresh download. Review extracted passages against the original page, amendments, and applicable jurisdiction before indexing them for use.
+
+For extracted candidates, records include the source URL, PDF page number, document checksum, Act/rule name, Karnataka/consumer metadata, and an automatically inferred section hint where one can be detected. PDF page numbers and section hints must be checked manually. The normal demo build has different metadata and does not provide these guarantees.
 
 ## Quality gate
 

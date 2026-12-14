@@ -1,0 +1,27 @@
+{"id":"complaint-en","language":"en","query":"What is a consumer complaint?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-protection-act-2019-s2-complaint"}
+{"id":"complaint-hi","language":"hi","query":"उपभोक्ता शिकायत क्या है?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-protection-act-2019-s2-complaint"}
+{"id":"complaint-kn","language":"kn","query":"ಗ್ರಾಹಕರ ದೂರು ಎಂದರೇನು?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-protection-act-2019-s2-complaint"}
+{"id":"rights-en","language":"en","query":"What rights do consumers have?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-protection-act-2019-s2-rights"}
+{"id":"rights-hi","language":"hi","query":"उपभोक्ताओं के अधिकार क्या हैं?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-protection-act-2019-s2-rights"}
+{"id":"rights-kn","language":"kn","query":"ಗ್ರಾಹಕರ ಹಕ್ಕುಗಳು ಯಾವುವು?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-protection-act-2019-s2-rights"}
+{"id":"filing-en","language":"en","query":"Can a consumer complaint be filed electronically?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-protection-act-2019-s35-filing"}
+{"id":"filing-hi","language":"hi","query":"क्या उपभोक्ता शिकायत इलेक्ट्रॉनिक रूप से दर्ज की जा सकती है?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-protection-act-2019-s35-filing"}
+{"id":"filing-kn","language":"kn","query":"ಗ್ರಾಹಕರ ದೂರನ್ನು ವಿದ್ಯುನ್ಮಾನವಾಗಿ ಸಲ್ಲಿಸಬಹುದೇ?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-protection-act-2019-s35-filing"}
+{"id":"receipt-en","language":"en","query":"What information should a seller's receipt contain?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-general-rules-2020-r5-invoice"}
+{"id":"receipt-hi","language":"hi","query":"विक्रेता की रसीद में कौन सी जानकारी होनी चाहिए?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-general-rules-2020-r5-invoice"}
+{"id":"receipt-kn","language":"kn","query":"ಮಾರಾಟಗಾರರ ರಶೀದಿಯಲ್ಲಿ ಯಾವ ಮಾಹಿತಿ ಇರಬೇಕು?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-general-rules-2020-r5-invoice"}
+{"id":"unfair-en","language":"en","query":"What is an unfair trade practice?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-protection-act-2019-s2-unfair-trade"}
+{"id":"unfair-hi","language":"hi","query":"अनुचित व्यापार व्यवहार क्या है?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-protection-act-2019-s2-unfair-trade"}
+{"id":"unfair-kn","language":"kn","query":"ಅನ್ಯಾಯದ ವ್ಯಾಪಾರ ಪದ್ಧತಿ ಎಂದರೇನು?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-protection-act-2019-s2-unfair-trade"}
+{"id":"builder-en","language":"en","query":"What does RERA say about complaints against a builder?","state":"Karnataka","domain":"housing","expected_chunk_id":"rera-2016-s31-complaints"}
+{"id":"builder-hi","language":"hi","query":"बिल्डर के खिलाफ रेरा में शिकायत के बारे में क्या प्रावधान है?","state":"Karnataka","domain":"housing","expected_chunk_id":"rera-2016-s31-complaints"}
+{"id":"builder-kn","language":"kn","query":"ಬಿಲ್ಡರ್ ವಿರುದ್ಧ ರೇರಾ ದೂರು ಸಲ್ಲಿಸುವ ಬಗ್ಗೆ ಏನು ಹೇಳುತ್ತದೆ?","state":"Karnataka","domain":"housing","expected_chunk_id":"rera-2016-s31-complaints"}
+{"id":"rent-en","language":"en","query":"Does the Karnataka Rent Act discuss written tenancy agreements?","state":"Karnataka","domain":"tenancy","expected_chunk_id":"karnataka-rent-act-s4-agreement"}
+{"id":"rent-hi","language":"hi","query":"कर्नाटक किराया अधिनियम लिखित किरायानामा के बारे में क्या कहता है?","state":"Karnataka","domain":"tenancy","expected_chunk_id":"karnataka-rent-act-s4-agreement"}
+{"id":"rent-kn","language":"kn","query":"ಕರ್ನಾಟಕ ಬಾಡಿಗೆ ಕಾಯ್ದೆ ಲಿಖಿತ ಬಾಡಿಗೆ ಒಪ್ಪಂದದ ಬಗ್ಗೆ ಏನು ಹೇಳುತ್ತದೆ?","state":"Karnataka","domain":"tenancy","expected_chunk_id":"karnataka-rent-act-s4-agreement"}
+{"id":"rent-applicability-kn","language":"kn","query":"ಕರ್ನಾಟಕ ಬಾಡಿಗೆ ಕಾಯ್ದೆ ಯಾವ ಆಸ್ತಿಗಳಿಗೆ ಅನ್ವಯಿಸುತ್ತದೆ?","state":"Karnataka","domain":"tenancy","expected_chunk_id":"karnataka-rent-act-s2-application"}
+{"id":"written-lease-kn","language":"kn","query":"ಬಾಡಿಗೆ ಒಪ್ಪಂದವನ್ನು ಲಿಖಿತವಾಗಿ ಮಾಡಬೇಕೇ?","state":"Karnataka","domain":"tenancy","expected_chunk_id":"karnataka-rent-act-s4-agreement"}
+{"id":"builder-complaint-kn","language":"kn","query":"ನಿರ್ಮಾಪಕರ ವಿರುದ್ಧ ರೇರಾ ಪ್ರಾಧಿಕಾರಕ್ಕೆ ದೂರು ಕೊಡಬಹುದೇ?","state":"Karnataka","domain":"housing","expected_chunk_id":"rera-2016-s31-complaints"}
+{"id":"consumer-filing-kn","language":"kn","query":"ಗ್ರಾಹಕರ ಆಯೋಗಕ್ಕೆ ಆನ್‌ಲೈನ್ ಮೂಲಕ ದೂರು ಸಲ್ಲಿಸಬಹುದೇ?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-protection-act-2019-s35-filing"}
+{"id":"consumer-rights-kn","language":"kn","query":"ಖರೀದಿದಾರರಿಗೆ ಸರಕುಗಳ ಬೆಲೆ ಮತ್ತು ಗುಣಮಟ್ಟದ ಮಾಹಿತಿ ಪಡೆಯುವ ಹಕ್ಕು ಇದೆಯೇ?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-protection-act-2019-s2-rights"}
+{"id":"receipt-kn-extra","language":"kn","query":"ಮಾರಾಟಗಾರ ನೀಡುವ ಬಿಲ್ ಅಥವಾ ರಸೀದಿಯಲ್ಲಿ ಏನು ಇರಬೇಕು?","state":"Karnataka","domain":"consumer","expected_chunk_id":"consumer-general-rules-2020-r5-invoice"}

@@ -1,0 +1,16 @@
+SAMPLE RECEIPT - FICTIONAL TEST DATA
+
+Seller: Example Electronics Store
+Customer: Priya Sharma
+Invoice No: INV-2026-1042
+Date: 15/11/2026
+
+Item: Wireless headphones
+Item amount: Rs. 2,400
+Delivery charge: Rs. 100
+Total paid: Rs. 2,500
+
+Issue: The item was not delivered by the promised delivery date of 22/11/2026.
+The customer requested a refund on 25/11/2026.
+
+This receipt is fictional and is only for testing the application.

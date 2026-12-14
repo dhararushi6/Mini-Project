@@ -137,6 +137,7 @@ def extract_candidates(cache_dir: Path = Path("data/raw")) -> list[dict]:
                     "legal_scope": "central law applicable in Karnataka",
                     "page_number": page_number,
                     "source_sha256": source_hash,
+                    "text_kind": "extracted",
                 })
     return candidates
 
@@ -177,14 +178,14 @@ def main() -> None:
         raise RuntimeError(f"Demo corpus not found: {demo_corpus}.")
 
     def write_demo_corpus(reason: str | None = None) -> None:
-        output.write_bytes(demo_corpus.read_bytes())
-        count = sum(1 for line in demo_corpus.read_text(encoding="utf-8").splitlines() if line.strip())
+        records = [json.loads(line) for line in demo_corpus.read_text(encoding="utf-8").splitlines() if line.strip()]
+        for record in records:
+            record["text_kind"] = "summary"
+        output.write_text("".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records), encoding="utf-8")
+        count = len(records)
         if reason:
             print(f"Official PDF refresh is unavailable ({reason}). Using the local demo corpus instead.")
-        print(
-            f"Wrote {count} verified official demo passages to {output}. "
-            "The result remains citable to official government sources."
-        )
+        print(f"Wrote {count} source-linked demo summaries to {output}. They are not verbatim legal passages.")
 
     # The normal first-run path stays usable when government PDF hosts are unavailable.
     if not args.refresh_official:
@@ -197,10 +198,8 @@ def main() -> None:
             raise RuntimeError(
                 f"Only extracted {len(records)} eligible English chunks; cannot meet target {args.target}."
             )
-    except RuntimeError as exc:
-        # A government host outage is external. Do not make the local app unusable because of it.
-        write_demo_corpus(str(exc))
-        return
+    except (RuntimeError, OSError, ValueError) as exc:
+        raise SystemExit(f"Official refresh failed; existing output was not replaced: {exc}") from exc
 
     with output.open("w", encoding="utf-8") as handle:
         for record in records:

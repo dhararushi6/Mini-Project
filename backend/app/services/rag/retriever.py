@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import math
 from collections.abc import Callable
 from typing import Any
 
@@ -8,6 +9,16 @@ import chromadb
 from chromadb.utils.embedding_functions import SentenceTransformerEmbeddingFunction
 
 from .models import LegalChunk, RetrievedPassage
+
+
+class MultilingualE5EmbeddingFunction(SentenceTransformerEmbeddingFunction):
+    """Apply the model's distinct passage and query prefixes for retrieval."""
+
+    def __call__(self, input):
+        return super().__call__([f"passage: {text}" for text in input])
+
+    def embed_query(self, input):
+        return super().__call__([f"query: {text}" for text in input])
 
 
 class CitationAwareRetriever:
@@ -19,6 +30,7 @@ class CitationAwareRetriever:
         collection_name: str = "official_legal_sources",
         embedding_model: str | None = None,
         reranker: Callable[[str, list[RetrievedPassage]], list[RetrievedPassage]] | None = None,
+        local_files_only: bool = False,
     ) -> None:
         self.persist_directory = persist_directory or os.getenv(
             "VECTOR_DB_PATH", "data/processed/chroma"
@@ -26,9 +38,16 @@ class CitationAwareRetriever:
         self.embedding_model = embedding_model or os.getenv(
             "EMBEDDING_MODEL", "BAAI/bge-m3"
         )
-        embedding_function = SentenceTransformerEmbeddingFunction(
-            model_name=self.embedding_model
+        embedding_options = {"local_files_only": True} if local_files_only else {}
+        embedding_class = (
+            MultilingualE5EmbeddingFunction
+            if self.embedding_model == "intfloat/multilingual-e5-small"
+            else SentenceTransformerEmbeddingFunction
         )
+        embedding_function = embedding_class(
+            model_name=self.embedding_model, **embedding_options
+        )
+        self.embedding_function = embedding_function
         self.client = chromadb.PersistentClient(path=self.persist_directory)
         self.collection = self.client.get_or_create_collection(
             name=collection_name,
@@ -36,6 +55,15 @@ class CitationAwareRetriever:
             metadata={"hnsw:space": "cosine"},
         )
         self.reranker = reranker
+
+    def similarity(self, left: str, right: str) -> float | None:
+        """Uncalibrated embedding similarity; it is not a test of legal entailment."""
+        vectors = self.embedding_function([left, right])
+        first, second = vectors[0], vectors[1]
+        denominator = math.sqrt(sum(float(x) ** 2 for x in first) * sum(float(x) ** 2 for x in second))
+        if not denominator:
+            return None
+        return max(-1.0, min(1.0, sum(float(x) * float(y) for x, y in zip(first, second)) / denominator))
 
     def index(self, chunks: list[LegalChunk], batch_size: int = 64) -> None:
         """Upsert validated chunks in small batches; safe to repeat."""
@@ -97,7 +125,10 @@ class CitationAwareRetriever:
                     domain=metadata.get("domain"),
                     effective_date=metadata.get("effective_date"),
                     page_number=metadata.get("page_number"),
+                    text_kind=metadata.get("text_kind", "unknown") if metadata.get("text_kind") in {"summary", "extracted"} else "unknown",
+                    source_sha256=metadata.get("source_sha256"),
                     distance=distance,
+                    checked_on=metadata.get("checked_on"),
                 )
             )
         if self.reranker and passages:

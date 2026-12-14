@@ -6,8 +6,13 @@ python-multipart
 sentence-transformers
 chromadb
 pypdf
+python-docx
 pytesseract
-PyMuPDF
+PyMuPDF>=1.24
 Pillow
 SpeechRecognition
+streamlit>=1.67
+bcrypt>=4.1,<6
+psycopg[binary]>=3.2,<4
 pytest
+python-dateutil

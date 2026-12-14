@@ -37,7 +37,13 @@ def main() -> None:
             if not line.strip():
                 continue
             try:
-                chunks.append(LegalChunk.model_validate(json.loads(line)))
+                record = json.loads(line)
+                if "text_kind" not in record and input_path.resolve() in {
+                    (PROJECT_ROOT / "data/seed/official_consumer_demo_corpus.jsonl").resolve(),
+                    (PROJECT_ROOT / "data/seed/official_housing_tenancy_demo.jsonl").resolve(),
+                }:
+                    record["text_kind"] = "summary"
+                chunks.append(LegalChunk.model_validate(record))
             except Exception as exc:
                 raise SystemExit(f"Invalid official corpus record on line {line_number}: {exc}") from exc
 

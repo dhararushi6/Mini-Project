@@ -1,7 +1,10 @@
 """Extract text from PDF and image documents, with OCR fallback."""
 
 from io import BytesIO
+import os
 from pathlib import Path
+import shutil
+import subprocess
 from typing import Any
 
 ALLOWED_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg"}
@@ -11,14 +14,33 @@ class DocumentProcessingError(ValueError):
     """Raised when an uploaded document cannot be processed."""
 
 
-def _run_ocr(image: Any) -> str:
+def _run_ocr(image: Any, language: str = "eng") -> str:
     try:
-        import pytesseract
-        return pytesseract.image_to_string(image)
-    except ImportError as exc:
-        raise DocumentProcessingError(
-            "OCR dependencies are missing. Install Pillow and pytesseract."
-        ) from exc
+        if language not in {"eng", "hin", "kan", "eng+hin", "eng+kan"}:
+            raise DocumentProcessingError("Unsupported OCR language selection.")
+        executable = os.getenv("TESSERACT_CMD") or shutil.which("tesseract")
+        if not executable and os.name == "nt":
+            default_path = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Tesseract-OCR/tesseract.exe"
+            if default_path.is_file():
+                executable = str(default_path)
+        executable = executable or "tesseract"
+        project_data = Path(__file__).resolve().parents[4] / "data/ocr/tessdata"
+        args = [executable, "stdin", "stdout", "-l", language]
+        if project_data.is_dir():
+            missing = [item for item in language.split("+") if not (project_data / f"{item}.traineddata").is_file()]
+            if missing:
+                raise DocumentProcessingError("Missing Tesseract language data: " + ", ".join(missing))
+            args.extend(["--tessdata-dir", str(project_data)])
+        image_data = BytesIO()
+        image.save(image_data, format="PNG")
+        result = subprocess.run(args, input=image_data.getvalue(), capture_output=True, timeout=120,
+                                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                                check=False)
+        if result.returncode:
+            raise DocumentProcessingError("OCR failed. Check that Tesseract and the selected language data are installed.")
+        return result.stdout.decode("utf-8", errors="replace")
+    except DocumentProcessingError:
+        raise
     except Exception as exc:
         # Tesseract is a separate Windows application, not just a pip package.
         raise DocumentProcessingError(
@@ -27,7 +49,7 @@ def _run_ocr(image: Any) -> str:
         ) from exc
 
 
-def extract_document(filename: str, content: bytes) -> dict[str, Any]:
+def extract_document(filename: str, content: bytes, ocr_language: str = "eng") -> dict[str, Any]:
     """Return extracted text, per-page text, and non-fatal processing warnings."""
     suffix = Path(filename).suffix.lower()
     if suffix not in ALLOWED_EXTENSIONS:
@@ -42,7 +64,7 @@ def extract_document(filename: str, content: bytes) -> dict[str, Any]:
 
     if suffix == ".pdf":
         try:
-            import fitz
+            import pymupdf as fitz
         except ImportError as exc:
             raise DocumentProcessingError(
                 "PyMuPDF is not installed. Run: pip install PyMuPDF"
@@ -67,7 +89,7 @@ def extract_document(filename: str, content: bytes) -> dict[str, Any]:
                         from PIL import Image
                         pixmap = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
                         image = Image.open(BytesIO(pixmap.tobytes("png")))
-                        text = _run_ocr(image).strip()
+                        text = _run_ocr(image, ocr_language).strip()
                     except DocumentProcessingError as exc:
                         warnings.append(
                             f"Page {page_index}: selectable text was not found and OCR "
@@ -93,7 +115,7 @@ def extract_document(filename: str, content: bytes) -> dict[str, Any]:
             raise DocumentProcessingError("The uploaded image is unreadable.") from exc
 
         try:
-            text = _run_ocr(image).strip()
+            text = _run_ocr(image, ocr_language).strip()
         except DocumentProcessingError as exc:
             warnings.append(str(exc))
             text = ""

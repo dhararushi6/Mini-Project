@@ -170,7 +170,7 @@ def extract_facts(text: str, pages: list[dict[str, Any]]) -> list[dict[str, Any]
     """Extract candidate facts and attach a page number where possible."""
     seller = _find_label_value(
         [
-            r"(?:seller|vendor|company|opposite party|service provider|merchant|supplier)"
+            r"(?:seller|vendor|company|opposite party|service provider|merchant|supplier|विक्रेता|मारಾಟಗಾರ)"
             r"\s*[:\-]\s*([^\n,;]+)"
         ],
         text,
@@ -185,7 +185,7 @@ def extract_facts(text: str, pages: list[dict[str, Any]]) -> list[dict[str, Any]
         (
             "Customer / complainant",
             _find_label_value(
-                [r"(?:customer|buyer|complainant|purchaser)\s*[:\-]\s*([^\n,;]+)"],
+                [r"(?:customer|buyer|complainant|purchaser|ग्राहक|खरीदार|शिकायतकर्ता|ಗ್ರಾಹಕ|ಖರೀದಿದಾರ|ದೂರುದಾರ)\s*[:\-]\s*([^\n,;]+)"],
                 text,
             ),
         ),

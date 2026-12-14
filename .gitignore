@@ -9,4 +9,5 @@ data/processed/*
 !data/processed/.gitkeep
 uploads/*
 !uploads/.gitkeep
+data/ocr/
 *.sqlite3

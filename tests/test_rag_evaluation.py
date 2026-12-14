@@ -55,6 +55,31 @@ def test_unsupported_citation_number_is_rejected() -> None:
     assert not result.sufficient_evidence
 
 
+def test_unicode_spacing_in_existing_citation_is_normalized() -> None:
+    class OnePassageRetriever:
+        def search(self, *args, **kwargs):
+            return [passage("a")]
+
+    result = LegalRAGService(
+        OnePassageRetriever(), lambda prompt: "Claim. [Source\u202f1]"
+    ).answer("What can I do?", state="Karnataka", domain="consumer")
+    assert result.sufficient_evidence
+    assert "[Source 1]" in result.answer
+
+
+def test_invalid_marker_is_retried_without_fabricating_a_citation() -> None:
+    class OnePassageRetriever:
+        def search(self, *args, **kwargs):
+            return [passage("a")]
+
+    responses = iter(["Claim [Source 9]", "Claim [Source 1]"])
+    result = LegalRAGService(OnePassageRetriever(), lambda prompt: next(responses)).answer(
+        "What can I do?", state="Karnataka", domain="consumer"
+    )
+    assert result.sufficient_evidence
+    assert result.answer == "Claim [Source 1]"
+
+
 def test_kannada_answer_requires_a_valid_citation() -> None:
     class OnePassageRetriever:
         def search(self, *args, **kwargs):

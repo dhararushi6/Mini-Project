@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, HttpUrl, field_validator
 
 
 class LegalChunk(BaseModel):
-    """A small, citable passage from a verified official Indian legal source."""
+    """Indexed text linked to an official Indian source, pending review."""
 
     id: str
     text: str = Field(min_length=1)
@@ -18,6 +18,9 @@ class LegalChunk(BaseModel):
     domain: str | None = None
     effective_date: str | None = None
     page_number: int | None = Field(default=None, ge=1)
+    source_sha256: str | None = None
+    checked_on: str | None = None
+    text_kind: Literal["summary", "extracted", "unknown"] = "unknown"
 
     @field_validator("source_url")
     @classmethod
@@ -39,6 +42,9 @@ class LegalChunk(BaseModel):
                 "domain": self.domain,
                 "effective_date": self.effective_date,
                 "page_number": self.page_number,
+                "source_sha256": self.source_sha256,
+                "checked_on": self.checked_on,
+                "text_kind": self.text_kind,
             }.items()
             if value is not None
         }
@@ -55,12 +61,17 @@ class RetrievedPassage(BaseModel):
     domain: str | None = None
     effective_date: str | None = None
     page_number: int | None = None
+    text_kind: Literal["summary", "extracted", "unknown"] = "unknown"
+    source_sha256: str | None = None
     distance: float | None = None
+    checked_on: str | None = None
     rerank_score: float | None = None
 
     @property
     def citation_label(self) -> str:
         parts = [self.act_name or self.source_title]
+        if self.checked_on:
+            parts.append(f"text checked {self.checked_on}")
         if self.section:
             parts.append(self.section)
         if self.page_number:
@@ -72,6 +83,11 @@ class Citation(BaseModel):
     label: str
     url: HttpUrl
     chunk_id: str
+    text: str = ""
+    effective_date: str | None = None
+    page_number: int | None = None
+    text_kind: Literal["summary", "extracted", "unknown"] = "unknown"
+    source_sha256: str | None = None
 
 
 class RAGAnswer(BaseModel):
@@ -79,5 +95,9 @@ class RAGAnswer(BaseModel):
     language: Literal["en", "kn", "hi"] = "en"
     citations: list[Citation] = Field(default_factory=list)
     sufficient_evidence: bool
+    verification_status: str = "not_independently_verified"
     safety_notice: str
     missing_information: list[str] = Field(default_factory=list)
+    back_translation: str | None = None
+    meaning_review_status: str = "not_checked"
+    meaning_similarity: float | None = None

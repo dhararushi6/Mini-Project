@@ -18,16 +18,19 @@ def _database_path() -> Path:
     return root / "data" / "processed" / "fact_ledger.sqlite3"
 
 
-def _connect() -> sqlite3.Connection:
+def _connect(owner: str) -> sqlite3.Connection:
+    import hashlib
     path = _database_path()
+    namespace = hashlib.sha256(owner.encode()).hexdigest()[:32]
+    path = path.with_name(f"{path.stem}-{namespace}.sqlite3")
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
     connection.row_factory = sqlite3.Row
     return connection
 
 
-def initialize_ledger() -> None:
-    with _connect() as connection:
+def initialize_ledger(owner: str) -> None:
+    with _connect(owner) as connection:
         connection.execute("""
             CREATE TABLE IF NOT EXISTS confirmed_documents (
                 document_id TEXT PRIMARY KEY,
@@ -56,10 +59,11 @@ def save_confirmed_facts(
     document_id: UUID,
     filename: str,
     facts: list[dict[str, Any]],
+    owner: str,
 ) -> dict[str, Any]:
-    initialize_ledger()
+    initialize_ledger(owner)
     confirmed_at = datetime.now(timezone.utc).isoformat()
-    with _connect() as connection:
+    with _connect(owner) as connection:
         connection.execute(
             "INSERT OR REPLACE INTO confirmed_documents "
             "(document_id, filename, confirmed_at) VALUES (?, ?, ?)",
@@ -95,9 +99,9 @@ def save_confirmed_facts(
     }
 
 
-def list_confirmed_documents() -> list[dict[str, Any]]:
-    initialize_ledger()
-    with _connect() as connection:
+def list_confirmed_documents(owner: str) -> list[dict[str, Any]]:
+    initialize_ledger(owner)
+    with _connect(owner) as connection:
         documents = connection.execute(
             "SELECT document_id, filename, confirmed_at "
             "FROM confirmed_documents ORDER BY confirmed_at DESC"

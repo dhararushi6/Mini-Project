@@ -1,4 +1,8 @@
 import streamlit as st
+import copy
+from frontend.components.submission import show_submission_guidance
+from frontend.services.form_worksheet import build_worksheet
+from frontend.services.draft_export import draft_docx
 
 
 COMPLAINT_TRANSLATIONS = {
@@ -224,6 +228,8 @@ def show_complaint():
     )
 
     confirmed_facts = st.session_state.get("confirmed_facts", {})
+    confirmed_evidence = st.session_state.get("confirmed_evidence", [])
+    issue_type = st.session_state.get("issue_type", "Consumer")
 
     names = confirmed_facts.get("names", [])
     complainants = confirmed_facts.get("complainants", [])
@@ -270,7 +276,42 @@ def show_complaint():
     else:
         st.info(t["no_facts"])
 
+    st.info(f"Selected path: {issue_type}. This is a general preparation draft, not a completed official form. Confirm the right forum and current form before filing.")
+    if issue_type == "Homebuyer / builder":
+        st.caption("Gather the project name and registration details, agreement, payments, promised possession date and correspondence.")
+        st.link_button("Karnataka RERA", "https://rera.karnataka.gov.in/")
+    elif issue_type == "Tenant / rental":
+        st.caption("Gather the tenancy agreement, payment and deposit records, notices and correspondence. The applicable law depends on the premises and circumstances.")
+    else:
+        st.caption("Gather the receipt or order, seller details, relevant dates and correspondence.")
+        st.link_button("National Consumer Helpline", "https://consumerhelpline.gov.in/")
+    st.link_button("Karnataka legal aid contacts", "https://karnataka.nalsa.gov.in/district-legal-services-authority/")
+
     st.markdown(f"### {t['details']}")
+
+    additional_details = {}
+    form_choice = None
+    worksheet_values = {}
+    if issue_type == "Homebuyer / builder":
+        additional_details["Project name"] = st.text_input("Project name", key="draft_project_name")
+        additional_details["Project registration number"] = st.text_input("Project registration number, if known", key="draft_project_registration")
+        form_choice = st.selectbox("2017 rules worksheet to prepare", ["Not sure", "N", "O"], key="rera_form_choice",
+                                   help="This does not determine which authority or current form applies.")
+        st.caption("The 2017 rules list Form N for an Authority complaint and Form O for an adjudicating-officer application. Confirm the current procedure and appropriate choice with Karnataka RERA or a qualified professional.")
+        st.link_button("Karnataka government listing of 2017 RERA rules", "https://channapatna.tpa.gov.in/en/government-notifications")
+        if form_choice in {"N", "O"}:
+            st.caption("Enter only information you know. Blank fields remain marked for review; the app will not sign or make declarations for you.")
+            worksheet_values["complainant_address"] = st.text_area("Your address", key="rera_complainant_address")
+            worksheet_values["complainant_service_address"] = st.text_input("Your address for notices", key="rera_complainant_service")
+            worksheet_values["respondent_address"] = st.text_area("Respondent address", key="rera_respondent_address")
+            worksheet_values["respondent_service_address"] = st.text_input("Respondent address for notices", key="rera_respondent_service")
+            worksheet_values["jurisdiction"] = st.text_area("Jurisdiction details, if known", key="rera_jurisdiction")
+            worksheet_values["interim"] = st.text_area("Interim request and reasons, if any", key="rera_interim")
+            worksheet_values["pending"] = st.text_area("Related pending proceedings, if any", key="rera_pending")
+            worksheet_values["documents"] = st.text_area("Documents to enclose", key="rera_documents")
+    elif issue_type == "Tenant / rental":
+        additional_details["Rental property address"] = st.text_input("Rental property address", key="draft_rental_address")
+        additional_details["Tenancy start date"] = st.text_input("Tenancy start date, if known", key="draft_tenancy_start")
 
     col1, col2 = st.columns(2)
 
@@ -315,9 +356,14 @@ def show_complaint():
         key="amount_claimed"
     )
 
+    category_options = t["categories"] if issue_type == "Consumer" else (
+        ["Builder delay", "Project or agreement issue", "Other homebuyer issue"]
+        if issue_type == "Homebuyer / builder" else
+        ["Deposit", "Repairs", "Notice or other rental issue"]
+    )
     category = st.selectbox(
         t["category"],
-        t["categories"],
+        category_options,
         key="complaint_category"
     )
 
@@ -346,7 +392,7 @@ def show_complaint():
 
     st.markdown("---")
 
-    if st.button(t["generate"], use_container_width=True):
+    if st.button(t["generate"], width="stretch"):
 
         if not complainant.strip():
             st.warning(t["missing_complainant"])
@@ -496,8 +542,27 @@ I, {complainant}, {t['opening']} {respondent}.
 {complainant}
 """
 
+            if confirmed_evidence:
+                generated_draft += "\n\nEvidence index (user-confirmed, review before use):\n"
+                for fact in confirmed_evidence:
+                    location = f"page {fact['source_page']}" if fact.get("source_page") else "page not identified"
+                    generated_draft += f"- {fact['field']}: {fact['value']} — {fact['filename']}, {location}; {fact['provenance']}\n"
+            if additional_details:
+                generated_draft += "\n\nAdditional details supplied by the user:\n"
+                for label, value in additional_details.items():
+                    generated_draft += f"- {label}: {value.strip() if value.strip() else '[not supplied - check if needed]'}\n"
+            if form_choice in {"N", "O"}:
+                worksheet_values.update({"complainant": complainant, "respondent": respondent,
+                                         "facts": incident, "relief": relief_text if relief else "",
+                                         "project": "; ".join(value for value in additional_details.values() if value.strip())})
+                worksheet, missing = build_worksheet(form_choice, worksheet_values)
+                generated_draft += "\n\n" + worksheet
+                if missing:
+                    st.warning("Worksheet items to review: " + ", ".join(missing))
+            generated_draft += "\nBefore submission: verify the correct authority, current form, supporting documents and any applicable time limit."
             st.session_state["complaint_draft"] = generated_draft
             st.session_state["complaint_draft_language"] = language
+            st.session_state["complaint_submission_context"] = (st.session_state.get("issue_type"), copy.deepcopy(confirmed_evidence))
             st.rerun()
 
     if "complaint_draft" in st.session_state:
@@ -518,7 +583,12 @@ I, {complainant}, {t['opening']} {respondent}.
             data=st.session_state["complaint_draft"],
             file_name="NyayaSetu_Complaint_Draft.txt",
             mime="text/plain",
-            use_container_width=True
+            width="stretch"
         )
+        st.download_button("Download Word document (.docx)", draft_docx(st.session_state["complaint_draft"]),
+                           file_name="NyayaSetu_Complaint_Draft.docx",
+                           mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document", width="stretch")
+        issue, evidence = st.session_state.get("complaint_submission_context", (None, []))
+        show_submission_guidance(issue, evidence)
 
     st.caption(t["disclaimer"])

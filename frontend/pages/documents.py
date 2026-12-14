@@ -1,7 +1,11 @@
 
 import streamlit as st
+import hashlib
 from frontend.services.document_parser import extract_text
-from frontend.services.fact_extractor import extract_facts
+from backend.app.services.document_intelligence.extractor import extract_document
+from backend.app.services.document_intelligence.facts import extract_facts
+from frontend.services.evidence_review import possible_conflicts, source_lines
+from frontend.pages.deadlines import show_deadline_panel
 
 
 DOC_TRANSLATIONS = {
@@ -136,7 +140,7 @@ DOC_TRANSLATIONS = {
 }
 
 
-def show_documents():
+def show_documents(*, include_deadline_guard=True):
 
     language = st.session_state.get("app_language", "English")
 
@@ -166,10 +170,17 @@ def show_documents():
 
     st.markdown(f"### {t['workspace']}")
 
+    ocr_options = ["eng", "hin", "kan", "eng+hin", "eng+kan"]
+    default_ocr = {"English": "eng", "Hindi": "eng+hin", "Kannada": "kan"}.get(language, "eng")
+    ocr_language = st.selectbox("OCR language for scans", ocr_options, index=ocr_options.index(default_ocr),
+                                format_func=lambda value: {"eng": "English", "hin": "Hindi", "kan": "Kannada",
+                                                           "eng+hin": "English + Hindi", "eng+kan": "English + Kannada"}[value],
+                                help="Hindi and Kannada require the corresponding Tesseract language data on the server.")
+
     uploaded_file = st.file_uploader(
         t["upload"],
-        type=["pdf", "docx", "txt"],
-        help=t["help"],
+        type=["pdf", "docx", "txt", "png", "jpg", "jpeg"],
+        help="PDF, DOCX, TXT, PNG or JPG. Scans need Tesseract OCR installed on the server.",
         key="legal_document"
     )
 
@@ -193,13 +204,27 @@ def show_documents():
 
         st.write("")
 
-        if st.button(t["extract"], use_container_width=True):
+        if st.button(t["extract"], width="stretch"):
 
             try:
-                extracted_text = extract_text(uploaded_file)
+                content = uploaded_file.getvalue()
+                if len(content) > 15 * 1024 * 1024:
+                    raise ValueError("Maximum document size is 15 MB.")
+                if uploaded_file.name.lower().endswith((".pdf", ".png", ".jpg", ".jpeg")):
+                    analysis = extract_document(uploaded_file.name, content, ocr_language)
+                    extracted_text = analysis["text"]
+                    pages = analysis["pages"]
+                    for warning in analysis["warnings"]:
+                        st.warning(warning)
+                else:
+                    extracted_text = extract_text(uploaded_file)
+                    pages = [{"page_number": None, "text": extracted_text}]
 
                 st.session_state["extracted_text"] = extracted_text
                 st.session_state["extracted_file_name"] = uploaded_file.name
+                st.session_state["document_pages"] = pages
+                st.session_state["document_review_id"] = hashlib.sha256(content).hexdigest()[:16]
+                st.session_state.pop("document_candidates", None)
 
                 st.success(t["extracted"])
 
@@ -219,12 +244,9 @@ def show_documents():
             f"• {len(extracted_text):,} characters"
         )
 
-        st.text_area(
-            t["review"],
-            value=extracted_text,
-            height=300,
-            key="extracted_text_preview"
-        )
+        st.text_area(t["review"], value=extracted_text, height=300,
+                     key=f"extracted_text_preview_{st.session_state.get('document_review_id', 'document')}",
+                     disabled=True)
 
         st.download_button(
             t["download"],
@@ -236,43 +258,68 @@ def show_documents():
         st.markdown("---")
         st.markdown(f"### {t['facts_heading']}")
 
-        if st.button(t["identify"], use_container_width=True):
-            st.session_state["extracted_facts"] = extract_facts(
-                extracted_text
-            )
+        if st.button(t["identify"], width="stretch"):
+            st.session_state["document_candidates"] = [fact for fact in extract_facts(
+                extracted_text, st.session_state.get("document_pages", [])) if fact.get("value")]
 
-        if st.session_state.get("extracted_facts"):
-
+        if st.session_state.get("document_candidates"):
             st.markdown(f"#### {t['review_facts']}")
-            st.caption(t["check"])
+            st.caption("Select facts to include, then edit and confirm them. Changed values are treated as your statements rather than document-verified facts.")
+            reviewed = []
+            review_id = st.session_state.get("document_review_id", "document")
+            for index, fact in enumerate(st.session_state["document_candidates"]):
+                label = fact["field"]
+                selected = st.checkbox(f"Include {label}", key=f"include_{review_id}_{index}")
+                value = st.text_input(label, value=fact["value"], key=f"candidate_{review_id}_{index}")
+                page = fact.get("source_page")
+                st.caption(f"Source page: {page if page else 'not identified'}")
+                lines = source_lines(fact["value"], st.session_state.get("document_pages", []))
+                for line in lines:
+                    st.text(line)
+                if selected and value.strip():
+                    unchanged = value.strip() == fact["value"].strip()
+                    inferred = label in {"Document type", "Possible issue (keyword-based)"}
+                    provenance = ("inferred from document; confirmed by user" if inferred else
+                                  "document candidate confirmed by user") if unchanged else "user statement"
+                    reviewed.append({"field": label, "value": value.strip(),
+                                     "filename": st.session_state["extracted_file_name"],
+                                     "source_page": page if unchanged else None,
+                                     "source_lines": lines if unchanged and not inferred else [],
+                                     "provenance": provenance})
+            if st.button(t["confirm"], width="stretch"):
+                if not reviewed:
+                    st.warning("Select at least one fact to confirm.")
+                else:
+                    field_map = {"Customer / complainant": "complainants", "Seller / opposite party": "respondents",
+                                 "Dates mentioned": "dates", "Amount(s)": "amounts", "Total paid": "amounts",
+                                 "Email": "emails", "Phone number": "phone_numbers"}
+                    documents = st.session_state.get("confirmed_documents", {}).copy()
+                    documents[review_id] = reviewed
+                    st.session_state["confirmed_documents"] = documents
+                    all_reviewed = [fact for facts in documents.values() for fact in facts]
+                    grouped = {}
+                    for fact in all_reviewed:
+                        grouped.setdefault(field_map.get(fact["field"], fact["field"]), []).append(fact["value"])
+                    st.session_state["confirmed_facts"] = grouped
+                    st.session_state["confirmed_evidence"] = all_reviewed
+                    st.success(t["saved"])
+                    st.caption("Confirmed facts are kept in this browser session and are not automatically sent to the answer service.")
 
-            edited_facts = {}
+    evidence = st.session_state.get("confirmed_evidence", [])
+    if evidence:
+        st.subheader("Confirmed fact ledger")
+        for fact in evidence:
+            page = f", page {fact['source_page']}" if fact.get("source_page") else ""
+            st.write(f"{fact['field']}: {fact['value']} ({fact['filename']}{page}; {fact['provenance']})")
+        for warning in possible_conflicts(evidence):
+            st.warning(warning)
+        if st.button("Clear session facts", key="clear_session_facts"):
+            for key in ("confirmed_facts", "confirmed_evidence", "confirmed_documents", "complaint_draft"):
+                st.session_state.pop(key, None)
+            st.rerun()
 
-            for category, values in st.session_state["extracted_facts"].items():
-
-                category_label = t["categories"].get(
-                    category,
-                    category.replace("_", " ").title()
-                )
-
-                edited_facts[category] = st.text_area(
-                    category_label,
-                    value=", ".join(values),
-                    key=f"review_{category}"
-                )
-
-            if st.button(t["confirm"], use_container_width=True):
-
-                st.session_state["confirmed_facts"] = {
-                    category: [
-                        value.strip()
-                        for value in text.split(",")
-                        if value.strip()
-                    ]
-                    for category, text in edited_facts.items()
-                }
-
-                st.success(t["saved"])
+    if include_deadline_guard:
+        show_deadline_panel(key_prefix="document_")
 
     st.write("")
     st.markdown("---")
